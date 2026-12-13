@@ -2,6 +2,17 @@
 
 Notable changes to the Cagebound prototype.
 
+## 0.0.5
+
+### Added
+
+- Left-click jab and right-click cross controls during bouts.
+
+### Changed
+
+- Renamed the heavy straight to a cross and updated keyboard, menu, and in-game control hints.
+- Updated the displayed build version to `v0.0.5`.
+
 ## 0.0.4
 
 ### Added
