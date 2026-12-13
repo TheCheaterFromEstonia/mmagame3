@@ -2,6 +2,21 @@
 
 Notable changes to the Cagebound prototype.
 
+## 0.0.6
+
+### Added
+
+- AI vs AI fight showcase with no effect on career records or cash.
+- Procedurally synthesized jab, cross, kick, impact, and block sounds, with a saved sound-effects setting.
+- Smooth eased punch extension and staged kick chamber, strike, and retraction poses.
+
+### Changed
+
+- Mouse jab and cross input is handled consistently during player-controlled fights.
+- Opponent pressure is less constant, with more spacing, pauses, retreating, and readable attack wind-ups.
+- Reworked the menus, career desk, arena, fighters, and hit feedback in an original red/black/white fight-night palette.
+- Updated the displayed build version to `v0.0.6`.
+
 ## 0.0.5
 
 ### Added
