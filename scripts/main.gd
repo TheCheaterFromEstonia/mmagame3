@@ -1,10 +1,28 @@
 extends Control
 
-enum Screen { CAREER, FIGHT, RESULT }
+enum Screen { MAIN_MENU, CAREER, SETTINGS, FIGHT, PAUSED, RESULT }
 
 const TRAINING_COST := 50
 const PLAYER_START := Vector2(430.0, 478.0)
 const OPPONENT_START := Vector2(850.0, 478.0)
+const PROMOTION_NAMES := ["Harbor Fight League", "Northstar Combat", "Apex Championship"]
+const PROMOTION_UNLOCK_WINS := [0, 2, 5]
+const PROMOTION_OPPONENTS := ["Leo Varga", "Daria Volkov", "Tomas Rook"]
+const PROMOTION_WIN_PURSES := [180, 280, 450]
+const PROMOTION_LOSS_PURSES := [80, 120, 180]
+const PROMOTION_DRAW_PURSES := [100, 150, 225]
+const PROMOTION_STORIES := [
+	"Small halls. Tough lessons. Your amateur debut is the first step out of the local circuit.",
+	"Northstar scouts are watching. Two career wins earn a shot against the region's sharpest striker.",
+	"Apex is the big stage. Five wins put you one fight from a championship opportunity."
+]
+const PROMOTION_NEWS := [
+	"DOORS OPEN: A new name joins the Harbor card. The local crowd wants to see if Maya can handle the pressure.",
+	"SCOUTS IN THE BUILDING: Northstar Combat is tracking prospects who can win clean and stay composed.",
+	"TITLE PICTURE: Apex Championship has a contender slot open. One more statement performance could change everything."
+]
+const EXHIBITION_OPPONENTS := ["Rico Santos", "Nadia Petrov", "Caleb Stone"]
+const EXHIBITION_STYLES := ["Pressure boxer", "Counter striker", "Kick-heavy martial artist"]
 const BG := Color("#101721")
 const PANEL := Color("#19232e")
 const PANEL_LIGHT := Color("#222f3c")
@@ -14,34 +32,91 @@ const TEXT := Color("#edf2f5")
 const RED := Color("#ff5e63")
 const GREEN := Color("#81df9a")
 
-var screen := Screen.CAREER
+var screen := Screen.MAIN_MENU
 var stats := {"technique": 2, "power": 2, "conditioning": 2}
 var cash := 250
 var wins := 0
 var losses := 0
 var draws := 0
+var selected_promotion := 0
+var career_news := "CAMP REPORT: The coaches have your name on the Harbor Fight League debut card."
+var is_career_bout := false
+var current_opponent_name := "Leo Varga"
+var current_opponent_style := "MMA striker"
+var opponent_damage_bonus := 0.0
+var opponent_kick_chance := 0.25
+var opponent_attack_is_kick := false
 var player_health := 100.0
 var opponent_health := 100.0
 var player_stamina := 100.0
 var bout_time := 90.0
 var player_cooldown := 0.0
 var player_recovery := 0.0
+var player_attack_windup := 0.0
+var pending_attack_damage := 0.0
+var pending_attack_heavy := false
+var pending_attack_range := 112.0
+var pending_attack_name := "JAB"
+var pending_attack_is_kick := false
+var player_hitstun := 0.0
+var opponent_hitstun := 0.0
+var player_hit_flash := 0.0
+var opponent_hit_flash := 0.0
+var player_flash_color := Color("#ffffff")
+var opponent_flash_color := Color("#ffffff")
 var opponent_cooldown := 0.0
 var opponent_windup := 0.0
+var opponent_attack_flash := 0.0
 var attack_flash := 0.0
+var hitstop_timer := 0.0
+var screen_shake_timer := 0.0
+var screen_shake_strength := 0.0
+var feedback_timer := 0.0
+var feedback_text := ""
+var feedback_position := Vector2.ZERO
+var feedback_color := Color("#ffffff")
+var fps_update_timer := 0.0
 var player_position := PLAYER_START
 var opponent_position := OPPONENT_START
+var player_velocity := Vector2.ZERO
+var opponent_velocity := Vector2.ZERO
+var player_motion_phase := 0.0
+var opponent_motion_phase := 0.0
+var opponent_strafe_direction := 1.0
+var opponent_strafe_timer := 0.0
+var hit_particles: Array[Dictionary] = []
 var guarding := false
+var screen_shake_enabled := true
+var show_fps := true
+var is_fullscreen := false
+var settings_return_screen := Screen.MAIN_MENU
 
+var main_menu_panel: Panel
+var main_menu_board: Panel
 var career_panel: Panel
+var career_board: Panel
+var settings_panel: Panel
+var pause_panel: Panel
 var fight_hud: Panel
 var result_panel: Panel
 var career_summary: Label
+var career_story_label: Label
+var career_news_label: Label
+var selected_promotion_label: Label
+var promotion_buttons: Array[Button] = []
 var training_message: Label
 var fight_message: Label
 var fight_timer_label: Label
+var player_name_label: Label
+var opponent_name_label: Label
+var fps_label: Label
+var build_label: Label
 var result_title: Label
 var result_details: Label
+var result_button: Button
+var fullscreen_button: Button
+var screen_shake_button: Button
+var show_fps_button: Button
 var player_health_fill: ColorRect
 var opponent_health_fill: ColorRect
 var player_stamina_fill: ColorRect
@@ -50,23 +125,50 @@ var player_stamina_fill: ColorRect
 func _ready() -> void:
 	set_process_unhandled_key_input(true)
 	_load_career()
+	_load_settings()
 	_create_ui()
 	_update_ui()
 	queue_redraw()
 
 
 func _process(delta: float) -> void:
+	fps_update_timer -= delta
+	if fps_update_timer <= 0.0 and show_fps and is_instance_valid(fps_label):
+		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+		fps_update_timer = 0.25
 	if screen != Screen.FIGHT:
+		return
+	screen_shake_timer = maxf(0.0, screen_shake_timer - delta)
+	if screen_shake_timer <= 0.0:
+		screen_shake_strength = 0.0
+	if hitstop_timer > 0.0:
+		hitstop_timer = maxf(0.0, hitstop_timer - delta)
+		queue_redraw()
 		return
 
 	bout_time = maxf(0.0, bout_time - delta)
 	player_cooldown = maxf(0.0, player_cooldown - delta)
 	player_recovery = maxf(0.0, player_recovery - delta)
+	player_hitstun = maxf(0.0, player_hitstun - delta)
+	opponent_hitstun = maxf(0.0, opponent_hitstun - delta)
+	player_hit_flash = maxf(0.0, player_hit_flash - delta)
+	opponent_hit_flash = maxf(0.0, opponent_hit_flash - delta)
 	opponent_cooldown = maxf(0.0, opponent_cooldown - delta)
+	opponent_attack_flash = maxf(0.0, opponent_attack_flash - delta)
+	var player_was_winding_up := player_attack_windup > 0.0
+	player_attack_windup = maxf(0.0, player_attack_windup - delta)
 	var opponent_was_winding_up := opponent_windup > 0.0
 	opponent_windup = maxf(0.0, opponent_windup - delta)
 	attack_flash = maxf(0.0, attack_flash - delta)
-	guarding = Input.is_key_pressed(KEY_L) and player_stamina > 0.0
+	feedback_timer = maxf(0.0, feedback_timer - delta)
+	if feedback_timer > 0.0:
+		feedback_position.y -= 34.0 * delta
+	_update_particles(delta)
+	opponent_strafe_timer -= delta
+	if opponent_strafe_timer <= 0.0:
+		opponent_strafe_direction = -1.0 if randi_range(0, 1) == 0 else 1.0
+		opponent_strafe_timer = randf_range(0.7, 1.3)
+	guarding = Input.is_key_pressed(KEY_L) and player_stamina > 0.0 and player_recovery <= 0.0 and player_hitstun <= 0.0
 	if guarding:
 		player_stamina = maxf(0.0, player_stamina - 22.0 * delta)
 	else:
@@ -79,63 +181,185 @@ func _process(delta: float) -> void:
 		movement.x -= 1.0
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 		movement.x += 1.0
-	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
-		movement.y -= 1.0
-	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
-		movement.y += 1.0
-	if movement.length_squared() > 0.0:
-		var movement_scale := 0.48 if player_recovery > 0.0 else 1.0
-		player_position += movement.normalized() * 260.0 * movement_scale * delta
-	player_position.x = clampf(player_position.x, 190.0, 1090.0)
-	player_position.y = clampf(player_position.y, 410.0, 570.0)
+	var movement_scale := 0.2 if player_hitstun > 0.0 else (0.48 if player_recovery > 0.0 else 1.0)
+	var player_target_velocity := Vector2.ZERO
+	if movement.length_squared() > 0.0 and player_hitstun <= 0.0:
+		player_target_velocity = movement.normalized() * 260.0 * movement_scale
+	var player_acceleration := 1100.0 if player_target_velocity.length_squared() > 0.0 else 950.0
+	player_velocity = player_velocity.move_toward(player_target_velocity, player_acceleration * delta)
+	player_position += player_velocity * delta
+	_constrain_player_to_cage()
+	player_motion_phase += delta * (2.5 + player_velocity.length() * 0.02)
 
 	var distance := player_position.distance_to(opponent_position)
-	if opponent_was_winding_up and opponent_windup <= 0.0:
-		if distance <= 112.0:
-			var incoming := 8.0 + float(wins) * 0.45 + float(randi_range(0, 2))
-			if guarding:
-				incoming *= 0.28
-			player_health = maxf(0.0, player_health - incoming)
-			fight_message.text = "You read the shot and block." if guarding else "Leo lands a counter."
-			if player_health <= 0.0:
-				_finish_bout()
-		else:
-			fight_message.text = "Leo misses. Take the opening!"
-		opponent_cooldown = 0.95
-	elif not opponent_was_winding_up and opponent_cooldown <= 0.0 and distance <= 112.0:
-		opponent_windup = 0.34
-		fight_message.text = "Leo loads a shot - move or guard!"
-	elif opponent_windup <= 0.0 and distance > 112.0:
-		var approach := (player_position - opponent_position).normalized()
-		opponent_position += approach * 118.0 * delta
-		opponent_position.x = clampf(opponent_position.x, 190.0, 1090.0)
-		opponent_position.y = clampf(opponent_position.y, 410.0, 570.0)
+	if opponent_hitstun <= 0.0:
+		if opponent_was_winding_up and opponent_windup <= 0.0:
+			opponent_attack_flash = 0.15
+			var opponent_punch_direction := (player_position - opponent_position).normalized()
+			var opponent_attack_origin := opponent_position + Vector2(opponent_punch_direction.x * 47.0, -39.0 if not opponent_attack_is_kick else 20.0)
+			_spawn_particles(opponent_attack_origin, opponent_punch_direction, Color("#ef6568"), 5, 0.65)
+			var opponent_attack_range := 154.0 if opponent_attack_is_kick else 112.0
+			if distance <= opponent_attack_range:
+				var incoming := (10.0 if opponent_attack_is_kick else 8.0) + opponent_damage_bonus + float(wins) * 0.45 + float(randi_range(0, 2))
+				if guarding:
+					incoming *= 0.28
+					player_stamina = maxf(0.0, player_stamina - 7.0)
+					player_hitstun = 0.06
+					player_flash_color = Color("#82d9ff")
+					fight_message.text = "BLOCKED  -%d" % int(round(incoming))
+					_show_combat_feedback("BLOCK", player_position + Vector2(0.0, -104.0), Color("#82d9ff"))
+				else:
+					player_hitstun = 0.24
+					player_flash_color = RED
+					fight_message.text = "%s  -%d" % ["KICK" if opponent_attack_is_kick else "HIT", int(round(incoming))]
+					_show_combat_feedback("-%d" % int(round(incoming)), player_position + Vector2(0.0, -100.0), RED)
+					if player_attack_windup > 0.0:
+						player_attack_windup = 0.0
+						attack_flash = 0.0
+				player_hit_flash = 0.22
+				player_position += (player_position - opponent_position).normalized() * (7.0 if guarding else 18.0)
+				hitstop_timer = 0.045
+				_trigger_screen_shake(4.0 if not guarding else 1.5)
+				player_velocity += (player_position - opponent_position).normalized() * (80.0 if guarding else 220.0)
+				_constrain_player_to_cage()
+				player_health = maxf(0.0, player_health - incoming)
+				if player_health <= 0.0:
+					_finish_bout()
+				var impact_color := Color("#82d9ff") if guarding else Color("#ffb176")
+				_spawn_particles((player_position + opponent_position) * 0.5 + Vector2(0.0, -42.0), (player_position - opponent_position).normalized(), impact_color, 9, 1.0)
+			else:
+				fight_message.text = "%s MISSES  /  COUNTER WINDOW" % current_opponent_name.to_upper()
+				_show_combat_feedback("WHIFF", opponent_position + Vector2(0.0, -100.0), ACCENT)
+			opponent_cooldown = 1.15 if opponent_attack_is_kick else 0.95
+		elif not opponent_was_winding_up and opponent_cooldown <= 0.0 and distance <= 148.0:
+			opponent_attack_is_kick = distance > 84.0 and randf() < opponent_kick_chance
+			opponent_windup = 0.58 if opponent_attack_is_kick else 0.44
+			fight_message.text = "%s WIND-UP  /  EVADE OR GUARD" % ("KICK" if opponent_attack_is_kick else "PUNCH")
 
+	if screen != Screen.FIGHT:
+		queue_redraw()
+		return
+	_update_opponent_footwork(delta)
+	_resolve_fighter_spacing()
+	if player_was_winding_up and player_attack_windup <= 0.0 and player_hitstun <= 0.0:
+		_resolve_player_attack()
 	if bout_time <= 0.0:
 		_finish_bout()
 	_update_fight_hud()
 	queue_redraw()
 
 
+func _update_opponent_footwork(delta: float) -> void:
+	var target_velocity := Vector2.ZERO
+	if opponent_hitstun <= 0.0 and opponent_windup <= 0.0:
+		var to_player := player_position - opponent_position
+		var distance := absf(to_player.x)
+		if distance > 0.0:
+			var toward_player := signf(to_player.x)
+			if distance > 150.0:
+				target_velocity.x = toward_player * 145.0
+			elif distance < 82.0:
+				target_velocity.x = -toward_player * 120.0
+			else:
+				target_velocity.x = toward_player * (35.0 + opponent_strafe_direction * 52.0)
+			if player_stamina < 20.0:
+				target_velocity.x = toward_player * 175.0
+			elif player_attack_windup > 0.0 and distance < 150.0:
+				target_velocity.x -= toward_player * (45.0 if pending_attack_heavy else 18.0)
+	target_velocity = target_velocity.limit_length(185.0)
+	opponent_velocity = opponent_velocity.move_toward(target_velocity, 680.0 * delta)
+	opponent_position += opponent_velocity * delta
+	_constrain_opponent_to_cage()
+	opponent_motion_phase += delta * (2.5 + opponent_velocity.length() * 0.02)
+
+
+func _resolve_fighter_spacing() -> void:
+	var offset := player_position - opponent_position
+	var distance := offset.length()
+	if distance >= 58.0:
+		return
+	var separation := offset.normalized()
+	if separation == Vector2.ZERO:
+		separation = Vector2.LEFT
+	var overlap := (58.0 - distance) * 0.5
+	player_position += separation * overlap
+	opponent_position -= separation * overlap
+	var closing_speed := (player_velocity - opponent_velocity).dot(separation)
+	if closing_speed < 0.0:
+		player_velocity += separation * (-closing_speed * 0.5)
+		opponent_velocity -= separation * (-closing_speed * 0.5)
+	_constrain_player_to_cage()
+	_constrain_opponent_to_cage()
+
+
+func _constrain_player_to_cage() -> void:
+	player_position.y = PLAYER_START.y
+	player_velocity.y = 0.0
+	if player_position.x < 190.0:
+		player_position.x = 190.0
+		player_velocity.x = maxf(0.0, player_velocity.x)
+	elif player_position.x > 1090.0:
+		player_position.x = 1090.0
+		player_velocity.x = minf(0.0, player_velocity.x)
+
+
+func _constrain_opponent_to_cage() -> void:
+	opponent_position.y = OPPONENT_START.y
+	opponent_velocity.y = 0.0
+	if opponent_position.x < 190.0:
+		opponent_position.x = 190.0
+		opponent_velocity.x = maxf(0.0, opponent_velocity.x)
+	elif opponent_position.x > 1090.0:
+		opponent_position.x = 1090.0
+		opponent_velocity.x = minf(0.0, opponent_velocity.x)
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
-	if screen != Screen.FIGHT or not (event is InputEventKey):
+	if not (event is InputEventKey):
 		return
 	var key_event := event as InputEventKey
 	if not key_event.pressed or key_event.echo:
 		return
+	if key_event.keycode == KEY_ESCAPE:
+		match screen:
+			Screen.FIGHT:
+				screen = Screen.PAUSED
+			Screen.PAUSED:
+				screen = Screen.FIGHT
+			Screen.CAREER, Screen.SETTINGS, Screen.RESULT:
+				screen = Screen.MAIN_MENU
+			_:
+				return
+		_update_ui()
+		queue_redraw()
+		return
+	if screen != Screen.FIGHT:
+		return
 	match key_event.keycode:
 		KEY_J:
-			_player_attack(7.0, 0.38, 15.0, 0.20)
+			_player_attack(7.0, 0.42, 14.0, 0.20, 0.12, false, 112.0, "JAB", false)
 		KEY_K:
-			_player_attack(12.0, 0.82, 34.0, 0.48)
+			_player_attack(12.0, 0.98, 33.0, 0.48, 0.32, true, 118.0, "HEAVY", false)
+		KEY_I:
+			_player_attack(8.0, 0.96, 22.0, 0.38, 0.28, false, 152.0, "TEEP", true)
+		KEY_O:
+			_player_attack(12.0, 1.42, 36.0, 0.56, 0.48, true, 164.0, "ROUND KICK", true)
 
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), BG)
-	if screen == Screen.CAREER:
-		_draw_career_backdrop()
-	elif screen == Screen.FIGHT:
+	if screen == Screen.FIGHT or screen == Screen.PAUSED:
+		if screen_shake_enabled and screen_shake_timer > 0.0:
+			var shake_offset := Vector2(
+				randf_range(-screen_shake_strength, screen_shake_strength),
+				randf_range(-screen_shake_strength, screen_shake_strength) * 0.35
+			)
+			draw_set_transform(shake_offset)
 		_draw_arena()
+		if screen_shake_enabled and screen_shake_timer > 0.0:
+			draw_set_transform(Vector2.ZERO)
+	else:
+		_draw_career_backdrop()
 
 
 func _draw_career_backdrop() -> void:
@@ -178,72 +402,248 @@ func _draw_arena() -> void:
 		draw_line(Vector2(115.0, y), Vector2(1165.0, y), Color("#a8444a"), 3.0)
 	draw_circle(Vector2(640.0, 490.0), 72.0, Color("#405353"))
 	draw_arc(Vector2(640.0, 490.0), 72.0, 0.0, TAU, 64, Color("#62796f"), 2.0)
-	_draw_fighter(player_position, Color("#d6f36a"), Color("#405773"), Color("#d99a76"), 1.0, guarding, attack_flash > 0.0)
-	_draw_fighter(opponent_position, Color("#ef6568"), Color("#4c303e"), Color("#be8066"), -1.0, false, false)
+	var player_facing := 1.0 if opponent_position.x >= player_position.x else -1.0
+	_draw_fighter(
+		player_position, Color("#d6f36a"), Color("#405773"), Color("#d99a76"), Color("#f6f1e7"),
+		player_facing, guarding, player_attack_windup > 0.0, attack_flash > 0.0 and not pending_attack_is_kick,
+		pending_attack_is_kick and (player_attack_windup > 0.0 or attack_flash > 0.0),
+		player_hit_flash, player_flash_color, player_motion_phase, player_velocity.length()
+	)
+	_draw_fighter(
+		opponent_position, Color("#ef6568"), Color("#4c303e"), Color("#be8066"), Color("#f6d8d1"),
+		-player_facing, false, opponent_windup > 0.0, opponent_attack_flash > 0.0 and not opponent_attack_is_kick,
+		opponent_attack_is_kick and (opponent_windup > 0.0 or opponent_attack_flash > 0.0),
+		opponent_hit_flash, opponent_flash_color, opponent_motion_phase, opponent_velocity.length()
+	)
 	if opponent_windup > 0.0:
 		draw_arc(opponent_position + Vector2(0.0, -43.0), 30.0, PI, TAU, 32, ACCENT, 3.0)
-	draw_string(ThemeDB.fallback_font, Vector2(35.0, 680.0), "MOVE  WASD / ARROWS      J  JAB      K  HEAVY      L  GUARD", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14, TEXT)
+	for particle in hit_particles:
+		var particle_position: Vector2 = particle["position"]
+		var particle_velocity: Vector2 = particle["velocity"]
+		var particle_lifetime: float = particle["lifetime"]
+		var particle_max_lifetime: float = particle["max_lifetime"]
+		var particle_size: float = particle["size"]
+		var particle_color: Color = particle["color"]
+		particle_color.a *= clampf(particle_lifetime / particle_max_lifetime, 0.0, 1.0)
+		draw_line(
+			particle_position, particle_position - particle_velocity.normalized() * particle_size * 2.5,
+			particle_color, maxf(1.0, particle_size * 0.6), true
+		)
+		draw_circle(particle_position, particle_size, particle_color)
+	if feedback_timer > 0.0:
+		var feedback_tint := feedback_color
+		feedback_tint.a = clampf(feedback_timer / 0.65, 0.0, 1.0)
+		draw_string(
+			ThemeDB.fallback_font, feedback_position, feedback_text, HORIZONTAL_ALIGNMENT_CENTER,
+			180.0, 18, feedback_tint
+		)
+	draw_string(ThemeDB.fallback_font, Vector2(35.0, 680.0), "MOVE  A / D OR ARROWS      J  JAB      K  HEAVY      I  TEEP      O  ROUND KICK      L  GUARD      ESC  PAUSE", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, TEXT)
 
 
-func _draw_fighter(center: Vector2, shirt: Color, shorts: Color, skin: Color, facing: float, is_guarding: bool, is_attacking: bool) -> void:
-	var shoulder := center + Vector2(0.0, -4.0)
-	var hip := center + Vector2(0.0, 43.0)
-	var front_arm := Vector2(facing * (42.0 if is_attacking else (31.0 if is_guarding else 24.0)), 4.0 if is_attacking else 21.0)
-	var back_arm := Vector2(-facing * 26.0, 25.0)
+func _draw_fighter(
+	center: Vector2,
+	shirt: Color,
+	shorts: Color,
+	skin: Color,
+	gloves: Color,
+	facing: float,
+	is_guarding: bool,
+	is_winding: bool,
+	is_attacking: bool,
+	is_kicking: bool,
+	hit_flash: float,
+	flash_color: Color,
+	motion_phase: float,
+	move_speed: float
+) -> void:
+	var hurt := hit_flash > 0.0
+	var movement_ratio := clampf(move_speed / 250.0, 0.0, 1.0)
+	var breathing := sin(motion_phase * 2.2) * 1.5
+	var step_bob := absf(sin(motion_phase * 5.2)) * 2.0 * movement_ratio
+	var stride := sin(motion_phase * 5.2) * 7.0 * movement_ratio
+	var arm_sway := sin(motion_phase * 5.2) * 5.0 * movement_ratio
+	var body_center := center + Vector2(-facing * 7.0 if hurt else 0.0, breathing - step_bob)
+	var shirt_color := shirt.lerp(flash_color, 0.82 if hurt else 0.0)
+	var skin_color := skin.lerp(flash_color, 0.55 if hurt else 0.0)
+	var shorts_color := shorts.lerp(flash_color, 0.55 if hurt else 0.0)
+	var glove_color := gloves.lerp(flash_color, 0.4 if hurt else 0.0)
+	var hip := body_center + Vector2(0.0, 43.0)
+	var lead_shoulder := body_center + Vector2(facing * 14.0, -9.0)
+	var rear_shoulder := body_center + Vector2(-facing * 14.0, -9.0)
+	var lead_elbow := Vector2(facing * 25.0, -2.0 + arm_sway * 0.4)
+	var rear_elbow := Vector2(-facing * 24.0, 1.0 - arm_sway * 0.4)
+	var lead_hand := Vector2(facing * 30.0, 17.0 + arm_sway)
+	var rear_hand := Vector2(-facing * 26.0, 20.0 - arm_sway)
 	if is_guarding:
-		front_arm = Vector2(facing * 18.0, -24.0)
-		back_arm = Vector2(-facing * 13.0, -28.0)
-	draw_line(hip, center + Vector2(-13.0, 80.0), shorts, 17.0)
-	draw_line(hip, center + Vector2(17.0, 80.0), shorts, 17.0)
-	draw_line(center + Vector2(-13.0, 80.0), center + Vector2(-20.0, 92.0), skin, 11.0)
-	draw_line(center + Vector2(17.0, 80.0), center + Vector2(23.0, 92.0), skin, 11.0)
+		lead_hand = Vector2(facing * 17.0, -29.0)
+		rear_hand = Vector2(-facing * 11.0, -25.0)
+		lead_elbow = Vector2(facing * 22.0, -17.0)
+		rear_elbow = Vector2(-facing * 20.0, -15.0)
+	elif is_winding:
+		lead_hand = Vector2(facing * 24.0, -30.0)
+		rear_hand = Vector2(-facing * 26.0, 4.0)
+		lead_elbow = Vector2(facing * 22.0, -18.0)
+		rear_elbow = Vector2(-facing * 23.0, -7.0)
+	elif is_attacking:
+		lead_hand = Vector2(facing * 57.0, 0.0)
+		lead_elbow = Vector2(facing * 31.0, -8.0)
+
+	var shadow_points := PackedVector2Array()
+	for i in range(16):
+		var angle := TAU * float(i) / 16.0
+		shadow_points.append(body_center + Vector2(cos(angle) * 30.0, 94.0 + sin(angle) * 8.0))
+	draw_colored_polygon(shadow_points, Color(0.02, 0.03, 0.04, 0.38))
+	if hurt:
+		draw_circle(body_center + Vector2(0.0, 3.0), 43.0, Color(1.0, 0.22, 0.18, 0.13))
+
+	var rear_foot := body_center + Vector2(-facing * 23.0 + stride, 77.0 - absf(stride) * 0.25)
+	var lead_foot := body_center + Vector2(facing * 23.0 - stride, 77.0 - absf(stride) * 0.25)
+	_draw_fighter_arm(rear_shoulder, rear_elbow, rear_hand, skin_color, glove_color)
+	draw_line(hip + Vector2(-facing * 9.0, 8.0), rear_foot, shorts_color, 16.0)
+	draw_line(rear_foot, rear_foot + Vector2(-facing * 9.0, 14.0), skin_color, 11.0)
+	if not is_kicking:
+		draw_line(hip + Vector2(facing * 9.0, 8.0), lead_foot, shorts_color, 16.0)
+		draw_line(lead_foot, lead_foot + Vector2(facing * 9.0, 14.0), skin_color, 11.0)
 	draw_colored_polygon(PackedVector2Array([
-		center + Vector2(-24.0, -18.0), center + Vector2(24.0, -18.0),
-		center + Vector2(18.0, 49.0), center + Vector2(-18.0, 49.0)
-	]), shirt)
-	draw_line(shoulder, shoulder + front_arm, skin, 13.0)
-	draw_line(shoulder + Vector2(0.0, 2.0), shoulder + back_arm, skin, 12.0)
-	draw_circle(shoulder + front_arm, 9.0, Color("#f6f1e7"))
-	draw_circle(shoulder + back_arm, 8.0, Color("#f6f1e7"))
-	draw_circle(center + Vector2(0.0, -43.0), 22.0, skin)
-	draw_arc(center + Vector2(0.0, -43.0), 22.0, PI, TAU, 24, Color("#382c2a"), 7.0)
-	draw_line(center + Vector2(-8.0, -6.0), center + Vector2(8.0, -6.0), Color("#f0c3a2"), 2.0)
+		body_center + Vector2(-25.0, -23.0), body_center + Vector2(22.0, -23.0),
+		body_center + Vector2(27.0, 12.0), body_center + Vector2(18.0, 48.0),
+		body_center + Vector2(-19.0, 48.0), body_center + Vector2(-27.0, 9.0)
+	]), shirt_color)
+	draw_polyline(PackedVector2Array([
+		body_center + Vector2(-25.0, -23.0), body_center + Vector2(22.0, -23.0),
+		body_center + Vector2(27.0, 12.0), body_center + Vector2(18.0, 48.0),
+		body_center + Vector2(-19.0, 48.0), body_center + Vector2(-27.0, 9.0),
+		body_center + Vector2(-25.0, -23.0)
+	]), Color("#131b22"), 3.0, true)
+	draw_line(body_center + Vector2(-13.0, -15.0), body_center + Vector2(-10.0, 28.0), Color(1.0, 1.0, 1.0, 0.36), 3.0)
+	draw_colored_polygon(PackedVector2Array([
+		hip + Vector2(-20.0, -1.0), hip + Vector2(20.0, -1.0),
+		hip + Vector2(25.0, 20.0), hip + Vector2(6.0, 24.0),
+		hip + Vector2(0.0, 17.0), hip + Vector2(-7.0, 24.0),
+		hip + Vector2(-24.0, 20.0)
+	]), shorts_color)
+	draw_line(hip + Vector2(-18.0, 2.0), hip + Vector2(18.0, 2.0), Color("#f1e8cf"), 4.0)
+	if is_kicking:
+		var kick_hip := hip + Vector2(facing * 9.0, 8.0)
+		var kick_knee := body_center + Vector2(facing * 48.0, 25.0)
+		var kick_foot := body_center + Vector2(facing * 82.0, 15.0)
+		draw_line(kick_hip, kick_knee, Color("#131b22"), 20.0, true)
+		draw_line(kick_hip, kick_knee, shorts_color, 14.0, true)
+		draw_line(kick_knee, kick_foot, Color("#131b22"), 18.0, true)
+		draw_line(kick_knee, kick_foot, skin_color, 12.0, true)
+		draw_line(kick_foot, kick_foot + Vector2(facing * 14.0, -2.0), glove_color, 12.0, true)
+	_draw_fighter_arm(lead_shoulder, lead_elbow, lead_hand, skin_color, glove_color)
+
+	var head := body_center + Vector2(facing * 2.0, -53.0)
+	draw_line(body_center + Vector2(0.0, -24.0), head + Vector2(0.0, 15.0), skin_color, 11.0)
+	draw_circle(head, 20.0, skin_color)
+	draw_arc(head + Vector2(0.0, -3.0), 19.0, PI, TAU, 24, Color("#282126"), 6.0)
+	draw_circle(head + Vector2(facing * 8.0, -2.0), 2.2, Color("#182027"))
+	draw_line(head + Vector2(facing * 4.0, -7.0), head + Vector2(facing * 12.0, -7.0), Color("#352a29"), 2.0)
+	draw_line(head + Vector2(facing * 8.0, 2.0), head + Vector2(facing * 12.0, 6.0), Color("#8c594d"), 2.0)
+	draw_line(head + Vector2(facing * 5.0, 11.0), head + Vector2(facing * 11.0, 10.0), Color("#743f3a"), 2.0)
+
+
+func _draw_fighter_arm(shoulder: Vector2, elbow_offset: Vector2, wrist_offset: Vector2, skin: Color, glove: Color) -> void:
+	var elbow := shoulder + elbow_offset
+	var wrist := shoulder + wrist_offset
+	var fist := wrist + Vector2(5.0 if wrist_offset.x > 0.0 else -5.0, 2.0)
+	draw_line(shoulder, elbow, Color("#172027"), 24.0, true)
+	draw_line(shoulder, elbow, skin, 18.0, true)
+	draw_circle(elbow, 10.0, skin)
+	draw_line(elbow, wrist, Color("#172027"), 20.0, true)
+	draw_line(elbow, wrist, skin, 14.0, true)
+	draw_line(wrist, fist, Color("#172027"), 22.0, true)
+	draw_line(wrist, fist, glove, 18.0, true)
+	draw_circle(fist, 10.0, glove)
 
 
 func _create_ui() -> void:
 	var title := _make_label(self, "CAGEBOUND", Vector2(48.0, 32.0), Vector2(420.0, 54.0), 32, ACCENT)
 	title.add_theme_font_size_override("font_size", 32)
-	_make_label(self, "MMA CAREER  /  THE LONG ROAD UP", Vector2(50.0, 83.0), Vector2(420.0, 28.0), 13, MUTED)
+	_make_label(self, "MIXED MARTIAL ARTS  /  FIGHT. ADAPT. RISE.", Vector2(50.0, 83.0), Vector2(500.0, 28.0), 13, MUTED)
 
-	career_panel = _make_panel(self, Vector2(48.0, 138.0), Vector2(550.0, 540.0), PANEL)
-	_make_label(career_panel, "YOUR CAMP", Vector2(28.0, 24.0), Vector2(240.0, 36.0), 22, TEXT)
-	_make_label(career_panel, "FLYWEIGHT  /  AMATEUR", Vector2(30.0, 64.0), Vector2(280.0, 22.0), 12, ACCENT)
-	career_summary = _make_label(career_panel, "", Vector2(30.0, 102.0), Vector2(480.0, 92.0), 16, TEXT)
-	_make_label(career_panel, "TRAINING  /  $50 PER SESSION", Vector2(30.0, 210.0), Vector2(460.0, 26.0), 13, MUTED)
-	_make_button(career_panel, "BOXING  + TECHNIQUE", Vector2(30.0, 248.0), Vector2(490.0, 48.0), _train.bind("technique"))
-	_make_button(career_panel, "STRENGTH  + POWER", Vector2(30.0, 308.0), Vector2(490.0, 48.0), _train.bind("power"))
-	_make_button(career_panel, "ROADWORK  + CONDITIONING", Vector2(30.0, 368.0), Vector2(490.0, 48.0), _train.bind("conditioning"))
-	training_message = _make_label(career_panel, "Pick a camp session to sharpen one stat.", Vector2(30.0, 424.0), Vector2(485.0, 24.0), 12, MUTED)
-	_make_button(career_panel, "START NEXT BOUT", Vector2(30.0, 465.0), Vector2(490.0, 50.0), _start_bout, true)
+	main_menu_panel = _make_panel(self, Vector2(48.0, 138.0), Vector2(530.0, 540.0), PANEL)
+	_make_label(main_menu_panel, "YOUR NEXT ROUND STARTS HERE", Vector2(28.0, 26.0), Vector2(470.0, 34.0), 19, TEXT)
+	_make_label(main_menu_panel, "Build a fighter, test your game, or follow the climb.", Vector2(30.0, 72.0), Vector2(465.0, 42.0), 13, MUTED)
+	_make_button(main_menu_panel, "CAREER  /  CAMP & PROMOTIONS", Vector2(30.0, 137.0), Vector2(470.0, 54.0), _open_career, true)
+	_make_button(main_menu_panel, "EXHIBITION  /  QUICK FIGHT", Vector2(30.0, 204.0), Vector2(470.0, 54.0), _start_quick_fight)
+	_make_button(main_menu_panel, "SETTINGS", Vector2(30.0, 271.0), Vector2(470.0, 48.0), _open_settings)
+	_make_button(main_menu_panel, "QUIT", Vector2(30.0, 331.0), Vector2(470.0, 42.0), _quit_game)
+	_make_label(main_menu_panel, "A / D OR ARROWS  MOVE     J  JAB     K  HEAVY\nI  TEEP     O  ROUND KICK     HOLD L  GUARD     ESC  PAUSE", Vector2(30.0, 416.0), Vector2(470.0, 68.0), 12, MUTED)
+
+	main_menu_board = _make_panel(self, Vector2(620.0, 138.0), Vector2(612.0, 540.0), PANEL)
+	_make_label(main_menu_board, "THE CLIMB", Vector2(28.0, 24.0), Vector2(500.0, 34.0), 22, ACCENT)
+	_make_label(main_menu_board, "No shortcuts. No one style wins every matchup.", Vector2(30.0, 77.0), Vector2(540.0, 28.0), 15, TEXT)
+	_make_label(main_menu_board, "Learn the distance. Mix hands and kicks. Make every opening count.", Vector2(30.0, 114.0), Vector2(540.0, 48.0), 13, MUTED)
+	_make_label(main_menu_board, "CAREER NOTES", Vector2(30.0, 205.0), Vector2(420.0, 28.0), 12, ACCENT)
+	_make_label(main_menu_board, "Local cards lead to regional scouts, then a shot at the Apex Championship. Each promotion brings a new opponent, a new crowd, and a new story.", Vector2(30.0, 244.0), Vector2(540.0, 110.0), 16, TEXT)
+	_make_label(main_menu_board, "GROUND GAME IS COMING LATER. FOR NOW, OWN THE FEET AND THE CAGE.", Vector2(30.0, 433.0), Vector2(540.0, 44.0), 12, MUTED)
+
+	career_panel = _make_panel(self, Vector2(48.0, 128.0), Vector2(550.0, 550.0), PANEL)
+	_make_label(career_panel, "CAREER CAMP", Vector2(24.0, 20.0), Vector2(450.0, 36.0), 22, TEXT)
+	career_summary = _make_label(career_panel, "", Vector2(26.0, 64.0), Vector2(490.0, 72.0), 14, TEXT)
+	selected_promotion_label = _make_label(career_panel, "", Vector2(26.0, 143.0), Vector2(490.0, 54.0), 13, ACCENT)
+	_make_label(career_panel, "TRAINING  /  $50 EACH", Vector2(26.0, 207.0), Vector2(460.0, 22.0), 12, MUTED)
+	_make_button(career_panel, "MMA DRILLS  + TECHNIQUE", Vector2(26.0, 237.0), Vector2(490.0, 43.0), _train.bind("technique"))
+	_make_button(career_panel, "STRENGTH  + POWER", Vector2(26.0, 290.0), Vector2(490.0, 43.0), _train.bind("power"))
+	_make_button(career_panel, "ROADWORK  + CONDITIONING", Vector2(26.0, 343.0), Vector2(490.0, 43.0), _train.bind("conditioning"))
+	training_message = _make_label(career_panel, "Choose a session, then pick your promotion.", Vector2(26.0, 394.0), Vector2(490.0, 37.0), 12, MUTED)
+	_make_button(career_panel, "START PROMOTION BOUT", Vector2(26.0, 442.0), Vector2(490.0, 48.0), _start_career_bout, true)
+	_make_button(career_panel, "BACK TO MAIN MENU", Vector2(26.0, 501.0), Vector2(490.0, 36.0), _return_to_main_menu)
+
+	career_board = _make_panel(self, Vector2(620.0, 128.0), Vector2(612.0, 550.0), PANEL)
+	_make_label(career_board, "THE FIGHT BUSINESS", Vector2(26.0, 20.0), Vector2(500.0, 34.0), 20, ACCENT)
+	career_story_label = _make_label(career_board, "", Vector2(28.0, 68.0), Vector2(552.0, 86.0), 14, TEXT)
+	career_news_label = _make_label(career_board, "", Vector2(28.0, 164.0), Vector2(552.0, 68.0), 12, MUTED)
+	_make_label(career_board, "CHOOSE AN OPEN PROMOTION", Vector2(28.0, 246.0), Vector2(500.0, 24.0), 12, ACCENT)
+	for index in range(PROMOTION_NAMES.size()):
+		var promotion_button := _make_button(
+			career_board, "", Vector2(28.0, 281.0 + float(index) * 67.0), Vector2(552.0, 55.0),
+			_select_promotion.bind(index)
+		)
+		promotion_buttons.append(promotion_button)
+	_make_label(career_board, "Wins unlock new cards. Return to earlier promotions any time.", Vector2(28.0, 493.0), Vector2(550.0, 30.0), 12, MUTED)
+
+	settings_panel = _make_panel(self, Vector2(320.0, 132.0), Vector2(640.0, 540.0), PANEL)
+	_make_label(settings_panel, "SETTINGS", Vector2(30.0, 24.0), Vector2(500.0, 36.0), 24, TEXT)
+	_make_label(settings_panel, "Display and combat feedback. Changes save automatically.", Vector2(32.0, 74.0), Vector2(570.0, 30.0), 13, MUTED)
+	fullscreen_button = _make_button(settings_panel, "", Vector2(32.0, 133.0), Vector2(576.0, 54.0), _toggle_fullscreen)
+	screen_shake_button = _make_button(settings_panel, "", Vector2(32.0, 206.0), Vector2(576.0, 54.0), _toggle_screen_shake)
+	show_fps_button = _make_button(settings_panel, "", Vector2(32.0, 279.0), Vector2(576.0, 54.0), _toggle_fps)
+	_make_label(settings_panel, "Controls: A / D or arrows to move; J / K punches; I / O kicks; hold L to guard.", Vector2(32.0, 365.0), Vector2(576.0, 54.0), 13, TEXT)
+	_make_button(settings_panel, "BACK TO MAIN MENU", Vector2(32.0, 450.0), Vector2(576.0, 48.0), _close_settings, true)
+
+	pause_panel = _make_panel(self, Vector2(400.0, 204.0), Vector2(480.0, 340.0), PANEL)
+	_make_label(pause_panel, "BOUT PAUSED", Vector2(28.0, 26.0), Vector2(420.0, 40.0), 24, TEXT)
+	_make_label(pause_panel, "Take a breath. Your fight will wait.", Vector2(30.0, 81.0), Vector2(420.0, 26.0), 13, MUTED)
+	_make_button(pause_panel, "RESUME  /  ESC", Vector2(28.0, 137.0), Vector2(424.0, 54.0), _resume_bout, true)
+	_make_button(pause_panel, "END BOUT  /  MAIN MENU", Vector2(28.0, 209.0), Vector2(424.0, 48.0), _end_bout_to_menu)
 
 	fight_hud = _make_panel(self, Vector2(28.0, 22.0), Vector2(1224.0, 112.0), Color("#141b22e8"))
-	_make_label(fight_hud, "MAYA CRUZ", Vector2(22.0, 12.0), Vector2(350.0, 28.0), 16, TEXT)
-	_make_label(fight_hud, "LEO VARGA", Vector2(850.0, 12.0), Vector2(350.0, 28.0), 16, TEXT)
+	player_name_label = _make_label(fight_hud, "MAYA CRUZ", Vector2(22.0, 12.0), Vector2(350.0, 28.0), 16, TEXT)
+	opponent_name_label = _make_label(fight_hud, "LEO VARGA", Vector2(850.0, 12.0), Vector2(350.0, 28.0), 16, TEXT)
+	opponent_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	player_health_fill = _make_health_bar(fight_hud, Vector2(22.0, 52.0), Vector2(430.0, 15.0), GREEN)
 	opponent_health_fill = _make_health_bar(fight_hud, Vector2(772.0, 52.0), Vector2(430.0, 15.0), RED)
 	player_stamina_fill = _make_health_bar(fight_hud, Vector2(22.0, 78.0), Vector2(430.0, 7.0), ACCENT)
+	_make_label(fight_hud, "STAMINA", Vector2(22.0, 88.0), Vector2(80.0, 15.0), 9, MUTED)
 	fight_timer_label = _make_label(fight_hud, "ROUND 1  /  90", Vector2(470.0, 32.0), Vector2(285.0, 26.0), 15, ACCENT)
 	fight_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	fight_message = _make_label(fight_hud, "JAB  /  HEAVY  /  GUARD", Vector2(470.0, 66.0), Vector2(285.0, 22.0), 11, MUTED)
+	fight_message = _make_label(fight_hud, "HANDS  /  KICKS  /  GUARD", Vector2(470.0, 66.0), Vector2(285.0, 22.0), 11, MUTED)
 	fight_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	result_panel = _make_panel(self, Vector2(360.0, 220.0), Vector2(560.0, 300.0), PANEL)
+	result_panel = _make_panel(self, Vector2(320.0, 195.0), Vector2(640.0, 340.0), PANEL)
 	result_title = _make_label(result_panel, "", Vector2(32.0, 32.0), Vector2(496.0, 52.0), 28, ACCENT)
-	result_details = _make_label(result_panel, "", Vector2(34.0, 100.0), Vector2(490.0, 90.0), 16, TEXT)
-	_make_button(result_panel, "BACK TO CAMP", Vector2(32.0, 218.0), Vector2(496.0, 48.0), _return_to_career, true)
-	career_panel.show()
-	fight_hud.hide()
-	result_panel.hide()
+	result_details = _make_label(result_panel, "", Vector2(34.0, 100.0), Vector2(570.0, 150.0), 16, TEXT)
+	result_button = _make_button(result_panel, "CONTINUE", Vector2(32.0, 260.0), Vector2(576.0, 48.0), _return_from_result, true)
+	fps_label = _make_label(self, "FPS --", Vector2(1110.0, 8.0), Vector2(140.0, 22.0), 12, MUTED)
+	fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var version := str(ProjectSettings.get_setting("application/config/version", "0.0.4")).trim_prefix("v")
+	build_label = _make_label(self, "BUILD v%s" % version, Vector2(1080.0, 683.0), Vector2(170.0, 20.0), 11, MUTED)
+	build_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	opponent_name_label.add_theme_font_size_override("font_size", 13)
+	_update_settings_buttons()
 
 
 func _make_label(parent: Control, content: String, position: Vector2, label_size: Vector2, font_size: int, color: Color) -> Label:
@@ -251,6 +651,7 @@ func _make_label(parent: Control, content: String, position: Vector2, label_size
 	label.text = content
 	label.position = position
 	label.size = label_size
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", color)
 	parent.add_child(label)
@@ -276,7 +677,8 @@ func _make_button(parent: Control, caption: String, position: Vector2, button_si
 	button.text = caption
 	button.position = position
 	button.size = button_size
-	button.focus_mode = Control.FOCUS_NONE
+	button.focus_mode = Control.FOCUS_ALL
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.add_theme_font_size_override("font_size", 14)
 	button.add_theme_color_override("font_color", Color("#18212a") if primary else TEXT)
 	button.add_theme_color_override("font_hover_color", Color("#18212a") if primary else ACCENT)
@@ -308,28 +710,247 @@ func _make_health_bar(parent: Control, position: Vector2, bar_size: Vector2, fil
 
 
 func _update_ui() -> void:
-	career_summary.text = "RECORD   %d - %d - %d\nCASH       $%d\nSTATS      TECH %d   POWER %d   GAS %d" % [
+	if not is_instance_valid(main_menu_panel):
+		return
+	var available_promotion := _highest_unlocked_promotion()
+	if selected_promotion > available_promotion:
+		selected_promotion = available_promotion
+	career_summary.text = "RECORD  %d - %d - %d     PURSE  $%d\nTECHNIQUE  %d     POWER  %d     CONDITIONING  %d" % [
 		wins, losses, draws, cash, stats["technique"], stats["power"], stats["conditioning"]
 	]
-	fight_hud.visible = screen == Screen.FIGHT
+	selected_promotion_label.text = "NEXT: %s\nOpponent: %s" % [
+		PROMOTION_NAMES[selected_promotion], PROMOTION_OPPONENTS[selected_promotion]
+	]
+	var career_chapter := "Your coaches see potential. The first card is a chance to prove it."
+	if wins == 1:
+		career_chapter = "You have your first win. One more gets Northstar's attention."
+	elif wins >= 5:
+		career_chapter = "Five wins put you on the Apex title path. Every bout now carries contender stakes."
+	elif wins >= 2:
+		career_chapter = "The regional contract is real. A complete performance can put you on the championship radar."
+	career_story_label.text = "%s\n\n%s" % [PROMOTION_STORIES[selected_promotion], career_chapter]
+	career_news_label.text = "LATEST: %s\n\nPROMOTION DESK: %s" % [
+		career_news, PROMOTION_NEWS[selected_promotion]
+	]
+	for index in range(promotion_buttons.size()):
+		var unlocked: bool = wins >= int(PROMOTION_UNLOCK_WINS[index])
+		var selected: bool = selected_promotion == index
+		if not unlocked:
+			promotion_buttons[index].text = "%s   /   LOCKED AT %d WINS" % [PROMOTION_NAMES[index], PROMOTION_UNLOCK_WINS[index]]
+		else:
+			promotion_buttons[index].text = "%s   /   %s\nNEXT OPPONENT: %s" % [
+				PROMOTION_NAMES[index], "SELECTED" if selected else "AVAILABLE", PROMOTION_OPPONENTS[index]
+			]
+		promotion_buttons[index].disabled = not unlocked
+	main_menu_panel.visible = screen == Screen.MAIN_MENU
+	main_menu_board.visible = screen == Screen.MAIN_MENU
 	career_panel.visible = screen == Screen.CAREER
+	career_board.visible = screen == Screen.CAREER
+	settings_panel.visible = screen == Screen.SETTINGS
+	pause_panel.visible = screen == Screen.PAUSED
+	fight_hud.visible = screen == Screen.FIGHT or screen == Screen.PAUSED
 	result_panel.visible = screen == Screen.RESULT
-	if screen == Screen.FIGHT:
+	fps_label.visible = show_fps
+	result_button.text = "BACK TO CAREER" if is_career_bout else "BACK TO MAIN MENU"
+	_update_settings_buttons()
+	if screen == Screen.FIGHT or screen == Screen.PAUSED:
 		_update_fight_hud()
 
 
 func _update_fight_hud() -> void:
 	if not is_instance_valid(player_health_fill):
 		return
+	player_name_label.text = "MAYA CRUZ  %03d" % int(ceil(player_health))
+	opponent_name_label.text = "%s  /  %s  %03d" % [
+		current_opponent_name.to_upper(), current_opponent_style.to_upper(), int(ceil(opponent_health))
+	]
 	player_health_fill.size.x = 430.0 * player_health / 100.0
 	opponent_health_fill.size.x = 430.0 * opponent_health / 100.0
 	player_stamina_fill.size.x = 430.0 * player_stamina / _max_stamina()
 	fight_timer_label.text = "ROUND 1  /  %02d" % int(ceil(bout_time)) if bout_time > 0.0 else "TIME"
 
 
+func _show_combat_feedback(message: String, position: Vector2, color: Color) -> void:
+	feedback_text = message
+	feedback_position = position
+	feedback_color = color
+	feedback_timer = 0.65
+
+
+func _spawn_particles(origin: Vector2, direction: Vector2, tint: Color, amount: int, speed_scale: float) -> void:
+	var base_direction := direction.normalized()
+	if base_direction == Vector2.ZERO:
+		base_direction = Vector2.RIGHT
+	for i in range(amount):
+		var velocity := base_direction.rotated(randf_range(-1.05, 1.05)) * randf_range(70.0, 170.0) * speed_scale
+		var lifetime := randf_range(0.18, 0.42)
+		hit_particles.append({
+			"position": origin,
+			"velocity": velocity,
+			"lifetime": lifetime,
+			"max_lifetime": lifetime,
+			"size": randf_range(2.0, 4.5),
+			"color": tint
+		})
+
+
+func _update_particles(delta: float) -> void:
+	for index in range(hit_particles.size() - 1, -1, -1):
+		var particle: Dictionary = hit_particles[index]
+		var lifetime: float = particle["lifetime"] - delta
+		if lifetime <= 0.0:
+			hit_particles.remove_at(index)
+			continue
+		var velocity: Vector2 = particle["velocity"]
+		velocity.y += 240.0 * delta
+		particle["position"] = Vector2(particle["position"]) + velocity * delta
+		particle["velocity"] = velocity
+		particle["lifetime"] = lifetime
+		hit_particles[index] = particle
+
+
+func _open_career() -> void:
+	screen = Screen.CAREER
+	_update_ui()
+
+
+func _open_settings() -> void:
+	settings_return_screen = Screen.MAIN_MENU
+	screen = Screen.SETTINGS
+	_update_ui()
+
+
+func _close_settings() -> void:
+	screen = settings_return_screen
+	_update_ui()
+
+
+func _toggle_fullscreen() -> void:
+	is_fullscreen = not is_fullscreen
+	DisplayServer.window_set_mode(
+		DisplayServer.WINDOW_MODE_FULLSCREEN if is_fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
+	)
+	_save_settings()
+	_update_ui()
+
+
+func _toggle_screen_shake() -> void:
+	screen_shake_enabled = not screen_shake_enabled
+	_save_settings()
+	_update_settings_buttons()
+
+
+func _toggle_fps() -> void:
+	show_fps = not show_fps
+	_save_settings()
+	_update_ui()
+
+
+func _update_settings_buttons() -> void:
+	if is_instance_valid(fullscreen_button):
+		fullscreen_button.text = "DISPLAY MODE: FULLSCREEN" if is_fullscreen else "DISPLAY MODE: WINDOWED"
+		screen_shake_button.text = "IMPACT CAMERA SHAKE: ON" if screen_shake_enabled else "IMPACT CAMERA SHAKE: OFF"
+		show_fps_button.text = "FPS COUNTER: ON" if show_fps else "FPS COUNTER: OFF"
+
+
+func _load_settings() -> void:
+	if not FileAccess.file_exists("user://settings.cfg"):
+		return
+	var settings := ConfigFile.new()
+	var error := settings.load("user://settings.cfg")
+	if error != OK:
+		push_error("Could not load settings: %s" % error_string(error))
+		return
+	is_fullscreen = bool(settings.get_value("display", "fullscreen", false))
+	screen_shake_enabled = bool(settings.get_value("combat", "screen_shake", true))
+	show_fps = bool(settings.get_value("display", "show_fps", true))
+	if is_fullscreen:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+
+
+func _save_settings() -> void:
+	var settings := ConfigFile.new()
+	settings.set_value("display", "fullscreen", is_fullscreen)
+	settings.set_value("display", "show_fps", show_fps)
+	settings.set_value("combat", "screen_shake", screen_shake_enabled)
+	var error := settings.save("user://settings.cfg")
+	if error != OK:
+		push_error("Could not save settings: %s" % error_string(error))
+
+
+func _select_promotion(index: int) -> void:
+	if index < 0 or index >= PROMOTION_NAMES.size() or wins < PROMOTION_UNLOCK_WINS[index]:
+		return
+	selected_promotion = index
+	_save_career()
+	_update_ui()
+
+
+func _highest_unlocked_promotion() -> int:
+	var highest := 0
+	for index in range(PROMOTION_UNLOCK_WINS.size()):
+		if wins >= PROMOTION_UNLOCK_WINS[index]:
+			highest = index
+	return highest
+
+
+func _start_career_bout() -> void:
+	is_career_bout = true
+	current_opponent_name = PROMOTION_OPPONENTS[selected_promotion]
+	current_opponent_style = ["Technical boxer", "Counter kickboxer", "Pressure wrestler"][selected_promotion]
+	opponent_damage_bonus = float(selected_promotion) * 1.5
+	opponent_kick_chance = 0.2 + float(selected_promotion) * 0.12
+	_start_bout()
+
+
+func _start_quick_fight() -> void:
+	is_career_bout = false
+	var opponent_index := randi_range(0, EXHIBITION_OPPONENTS.size() - 1)
+	current_opponent_name = EXHIBITION_OPPONENTS[opponent_index]
+	current_opponent_style = EXHIBITION_STYLES[opponent_index]
+	opponent_damage_bonus = [0.0, 0.5, 1.0][opponent_index]
+	opponent_kick_chance = [0.15, 0.28, 0.62][opponent_index]
+	_start_bout()
+
+
+func _resume_bout() -> void:
+	screen = Screen.FIGHT
+	_update_ui()
+
+
+func _end_bout_to_menu() -> void:
+	screen = Screen.MAIN_MENU
+	hit_particles.clear()
+	_update_ui()
+	queue_redraw()
+
+
+func _return_to_main_menu() -> void:
+	screen = Screen.MAIN_MENU
+	_update_ui()
+	queue_redraw()
+
+
+func _return_from_result() -> void:
+	screen = Screen.CAREER if is_career_bout else Screen.MAIN_MENU
+	_update_ui()
+	queue_redraw()
+
+
+func _quit_game() -> void:
+	get_tree().quit()
+
+
+func _trigger_screen_shake(strength: float) -> void:
+	if not screen_shake_enabled:
+		return
+	screen_shake_timer = 0.12
+	screen_shake_strength = maxf(screen_shake_strength, strength)
+
+
 func _train(attribute: String) -> void:
 	if cash < TRAINING_COST:
-		training_message.text = "Not enough cash. Win or lose a bout to earn a purse."
+		training_message.text = "Not enough cash. Career bouts earn a purse; exhibitions do not."
 		training_message.add_theme_color_override("font_color", RED)
 		return
 	if int(stats[attribute]) >= 10:
@@ -340,6 +961,7 @@ func _train(attribute: String) -> void:
 	stats[attribute] = int(stats[attribute]) + 1
 	training_message.text = "%s improved. Put it to work in the cage." % attribute.capitalize()
 	training_message.add_theme_color_override("font_color", ACCENT)
+	career_news = "CAMP NOTE: Maya invested in %s training. The next opponent will see a sharper game." % attribute
 	_save_career()
 	_update_ui()
 
@@ -352,43 +974,107 @@ func _start_bout() -> void:
 	bout_time = 90.0
 	player_cooldown = 0.0
 	player_recovery = 0.0
+	player_attack_windup = 0.0
+	pending_attack_damage = 0.0
+	pending_attack_heavy = false
+	pending_attack_range = 112.0
+	pending_attack_name = "JAB"
+	pending_attack_is_kick = false
+	player_hitstun = 0.0
+	opponent_hitstun = 0.0
+	player_hit_flash = 0.0
+	opponent_hit_flash = 0.0
 	opponent_cooldown = 0.0
 	opponent_windup = 0.0
+	opponent_attack_is_kick = false
+	opponent_attack_flash = 0.0
 	attack_flash = 0.0
+	hitstop_timer = 0.0
+	screen_shake_timer = 0.0
+	screen_shake_strength = 0.0
+	feedback_timer = 0.0
+	feedback_text = ""
+	player_velocity = Vector2.ZERO
+	opponent_velocity = Vector2.ZERO
+	player_motion_phase = 0.0
+	opponent_motion_phase = 0.0
+	opponent_strafe_timer = 0.0
+	hit_particles.clear()
 	player_position = PLAYER_START
 	opponent_position = OPPONENT_START
 	guarding = false
 	fight_timer_label.text = "ROUND 1  /  90"
-	fight_message.text = "JAB  /  HEAVY  /  GUARD"
+	fight_message.text = "HANDS  /  KICKS  /  GUARD"
 	_update_ui()
 	queue_redraw()
 
 
-func _player_attack(base_damage: float, cooldown: float, stamina_cost: float, recovery: float) -> void:
+func _player_attack(
+	base_damage: float,
+	cooldown: float,
+	stamina_cost: float,
+	recovery: float,
+	startup: float,
+	is_heavy: bool,
+	attack_range: float,
+	attack_name: String,
+	is_kick: bool
+) -> void:
 	if Input.is_key_pressed(KEY_L):
 		fight_message.text = "Release guard before striking."
 		return
-	if player_cooldown > 0.0:
+	if player_hitstun > 0.0:
+		fight_message.text = "You're stunned. Recover first."
+		return
+	if player_cooldown > 0.0 or player_attack_windup > 0.0:
 		return
 	if player_stamina < stamina_cost:
 		fight_message.text = "You're gassed. Make space and recover."
 		return
 	player_stamina -= stamina_cost
 	player_cooldown = cooldown
-	player_recovery = recovery
-	attack_flash = 0.16
-	if player_position.distance_to(opponent_position) > 112.0:
-		fight_message.text = "Missed. Recover before Leo counters."
+	player_recovery = startup + recovery
+	player_attack_windup = startup
+	pending_attack_damage = base_damage
+	pending_attack_heavy = is_heavy
+	pending_attack_range = attack_range
+	pending_attack_name = attack_name
+	pending_attack_is_kick = is_kick
+	fight_message.text = "%s WIND-UP" % attack_name
+
+
+func _resolve_player_attack() -> void:
+	if screen != Screen.FIGHT:
 		return
-	var damage := base_damage + float(stats["technique"]) * 0.8 + float(stats["power"]) * 0.55
-	if opponent_windup > 0.0:
+	attack_flash = 0.15
+	var punch_direction := Vector2(1.0 if opponent_position.x >= player_position.x else -1.0, -0.08).normalized()
+	var attack_origin := player_position + Vector2(punch_direction.x * 47.0, 20.0 if pending_attack_is_kick else -39.0)
+	_spawn_particles(attack_origin, punch_direction, ACCENT, 5, 0.65)
+	if absf(player_position.x - opponent_position.x) > pending_attack_range:
+		fight_message.text = "%s WHIFF  /  RECOVER" % pending_attack_name
+		_show_combat_feedback("WHIFF", player_position + Vector2(0.0, -104.0), RED)
+		return
+	var damage := pending_attack_damage + float(stats["technique"]) * 0.8 + float(stats["power"]) * 0.55
+	var was_counter := opponent_windup > 0.0
+	if was_counter:
 		damage *= 1.25
 		opponent_windup = 0.0
 		opponent_cooldown = 0.72
-		fight_message.text = "Timed counter!  -%d" % int(round(damage))
-	else:
-		fight_message.text = "Clean hit!  -%d" % int(round(damage))
 	opponent_health = maxf(0.0, opponent_health - damage)
+	var knockback := (opponent_position - player_position).normalized()
+	if knockback == Vector2.ZERO:
+		knockback = Vector2(punch_direction.x, 0.0)
+	opponent_velocity += knockback * (270.0 if pending_attack_heavy else 175.0)
+	opponent_hit_flash = 0.24
+	opponent_flash_color = Color("#fff3cf")
+	opponent_hitstun = 0.28 if pending_attack_heavy else 0.18
+	opponent_position += (opponent_position - player_position).normalized() * (16.0 if pending_attack_heavy else 10.0)
+	_constrain_opponent_to_cage()
+	_spawn_particles((player_position + opponent_position) * 0.5 + Vector2(0.0, -42.0), punch_direction, Color("#fff0b0"), 11, 1.15)
+	fight_message.text = "COUNTER  -%d" % int(round(damage)) if was_counter else "CLEAN HIT  -%d" % int(round(damage))
+	_show_combat_feedback("COUNTER -%d" % int(round(damage)) if was_counter else "-%d" % int(round(damage)), opponent_position + Vector2(0.0, -104.0), ACCENT if was_counter else Color("#fff3cf"))
+	hitstop_timer = 0.045
+	_trigger_screen_shake(4.0)
 	if opponent_health <= 0.0:
 		_finish_bout()
 
@@ -398,34 +1084,49 @@ func _finish_bout() -> void:
 		return
 	var is_draw := is_equal_approx(player_health, opponent_health)
 	var is_win := player_health > opponent_health
-	if is_draw:
-		draws += 1
-		cash += 100
-		result_title.text = "DRAW  /  BACK TO CAMP"
-		result_title.add_theme_color_override("font_color", ACCENT)
-		result_details.text = "Neither fighter earned the decision. You received $100.\nCareer record: %d - %d - %d\nTrain and look for the opening in your next bout." % [wins, losses, draws]
-	elif is_win:
-		wins += 1
-		cash += 180
-		result_title.text = "VICTORY  /  NEXT UP"
-		result_title.add_theme_color_override("font_color", ACCENT)
-		result_details.text = "You outworked Leo Varga and earned $180.\nCareer record: %d - %d\nSpend your purse on training before the next bout." % [wins, losses]
+	if is_career_bout:
+		var previous_highest_promotion := _highest_unlocked_promotion()
+		if is_draw:
+			draws += 1
+			var draw_purse: int = PROMOTION_DRAW_PURSES[selected_promotion]
+			cash += draw_purse
+			result_title.text = "DRAW  /  BACK TO CAMP"
+			result_title.add_theme_color_override("font_color", ACCENT)
+			result_details.text = "Neither fighter earned the decision. You received $%d.\nCareer record: %d - %d - %d\nThe coaches want a rematch camp before the next card." % [draw_purse, wins, losses, draws]
+			career_news = "DECISION DRAW: Maya and %s traded momentum all night. The %s press says a rematch is inevitable." % [current_opponent_name, PROMOTION_NAMES[selected_promotion]]
+		elif is_win:
+			wins += 1
+			var win_purse: int = PROMOTION_WIN_PURSES[selected_promotion]
+			cash += win_purse
+			result_title.text = "VICTORY  /  NEXT UP"
+			result_title.add_theme_color_override("font_color", ACCENT)
+			result_details.text = "Maya defeated %s and earned $%d.\nCareer record: %d - %d - %d\nYour performance is changing the conversation." % [current_opponent_name, win_purse, wins, losses, draws]
+			career_news = "UPSET WATCH: Maya Cruz beat %s at %s. Promoters are asking whether she is ready for a bigger stage." % [current_opponent_name, PROMOTION_NAMES[selected_promotion]]
+		else:
+			losses += 1
+			var loss_purse: int = PROMOTION_LOSS_PURSES[selected_promotion]
+			cash += loss_purse
+			result_title.text = "DEFEAT  /  BACK TO CAMP"
+			result_title.add_theme_color_override("font_color", RED)
+			result_details.text = "%s took the decision. You still earned $%d.\nCareer record: %d - %d - %d\nThe road gets tougher. Regroup and build your game." % [current_opponent_name, loss_purse, wins, losses, draws]
+			career_news = "POST-FIGHT: %s handed Maya a hard lesson. Her coaches are already planning the comeback." % current_opponent_name
+		var newly_unlocked_promotion := _highest_unlocked_promotion()
+		if newly_unlocked_promotion > previous_highest_promotion:
+			selected_promotion = newly_unlocked_promotion
+			career_news = "BREAKING: Maya earned a contract with %s. A new opponent is waiting." % PROMOTION_NAMES[newly_unlocked_promotion]
+		_save_career()
 	else:
-		losses += 1
-		cash += 80
-		result_title.text = "DEFEAT  /  BACK TO CAMP"
-		result_title.add_theme_color_override("font_color", RED)
-		result_details.text = "Leo Varga took the decision. You still earned $80.\nCareer record: %d - %d\nRegroup, train, and come back sharper." % [wins, losses]
+		result_title.add_theme_color_override("font_color", ACCENT if is_win or is_draw else RED)
+		if is_draw:
+			result_title.text = "EXHIBITION DRAW"
+			result_details.text = "%s and Maya fought to a draw.\nExhibitions do not change your career record or purse.\nTry a different opponent and test another approach." % current_opponent_name
+		elif is_win:
+			result_title.text = "EXHIBITION WIN"
+			result_details.text = "Maya defeated %s in the exhibition.\nYour career record and purse are unchanged.\nBring that confidence into the next fight." % current_opponent_name
+		else:
+			result_title.text = "EXHIBITION LOSS"
+			result_details.text = "%s won the exhibition.\nYour career record and purse are unchanged.\nReview the distance, then try again." % current_opponent_name
 	screen = Screen.RESULT
-	_save_career()
-	_update_ui()
-	queue_redraw()
-
-
-func _return_to_career() -> void:
-	screen = Screen.CAREER
-	training_message.text = "Pick a camp session to sharpen one stat."
-	training_message.add_theme_color_override("font_color", MUTED)
 	_update_ui()
 	queue_redraw()
 
@@ -442,6 +1143,8 @@ func _load_career() -> void:
 	losses = int(save.get_value("career", "losses", 0))
 	draws = int(save.get_value("career", "draws", 0))
 	cash = int(save.get_value("career", "cash", 250))
+	selected_promotion = clampi(int(save.get_value("career", "selected_promotion", 0)), 0, PROMOTION_NAMES.size() - 1)
+	career_news = str(save.get_value("career", "news", career_news))
 	for attribute in stats:
 		stats[attribute] = clampi(int(save.get_value("stats", attribute, stats[attribute])), 1, 10)
 
@@ -452,6 +1155,8 @@ func _save_career() -> void:
 	save.set_value("career", "losses", losses)
 	save.set_value("career", "draws", draws)
 	save.set_value("career", "cash", cash)
+	save.set_value("career", "selected_promotion", selected_promotion)
+	save.set_value("career", "news", career_news)
 	for attribute in stats:
 		save.set_value("stats", attribute, stats[attribute])
 	var error := save.save("user://career_save.cfg")
