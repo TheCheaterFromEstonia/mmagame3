@@ -2,6 +2,16 @@
 
 Notable changes to the Cagebound prototype.
 
+## 0.0.7
+
+### Changed
+
+- Set player controls to A/D movement, Q/E hooks, left/right mouse jab/cross, R/F front/rear kicks, and hold W to block.
+- Made bouts three one-minute rounds with short corner breaks.
+- Slowed the pace and lowered strike damage so clean reads and counters matter more than attack volume.
+- Tightened combat-control hints, clipped long UI labels to their panels, and added a fight-card accent and a more visible fighter backdrop.
+- Updated the displayed build version to `v0.0.7`.
+
 ## 0.0.6
 
 ### Added
