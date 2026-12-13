@@ -73,6 +73,10 @@ var player_hitstun := 0.0
 var opponent_hitstun := 0.0
 var player_hit_flash := 0.0
 var opponent_hit_flash := 0.0
+var player_face_swelling := 0.0
+var opponent_face_swelling := 0.0
+var player_cut_count := 0
+var opponent_cut_count := 0
 var player_flash_color := Color("#ffffff")
 var opponent_flash_color := Color("#ffffff")
 var opponent_cooldown := 0.0
@@ -284,14 +288,16 @@ func _process(delta: float) -> void:
 					player_hitstun = 0.06
 					player_flash_color = Color("#82d9ff")
 					_play_sound(block_sound, randf_range(0.92, 1.08))
-					fight_message.text = "BLOCKED  -%d" % int(round(incoming))
+					fight_message.text = "BLOCK"
 					_show_combat_feedback("BLOCK", player_position + Vector2(0.0, -104.0), Color("#82d9ff"))
 				else:
 					player_hitstun = 0.24
 					player_flash_color = RED
 					_play_sound(impact_sound, randf_range(0.88, 1.05))
-					fight_message.text = "%s  -%d" % ["KICK" if opponent_attack_is_kick else "HIT", int(round(incoming))]
-					_show_combat_feedback("-%d" % int(round(incoming)), player_position + Vector2(0.0, -100.0), RED)
+					fight_message.text = "KICK" if opponent_attack_is_kick else "CLEAN HIT"
+					_show_combat_feedback("CLEAN HIT", player_position + Vector2(0.0, -100.0), RED)
+					if not opponent_attack_is_kick:
+						_apply_face_damage(true, incoming, 0.28)
 					if player_attack_windup > 0.0:
 						player_attack_windup = 0.0
 				player_hit_flash = 0.22
@@ -308,9 +314,12 @@ func _process(delta: float) -> void:
 			else:
 				fight_message.text = "%s  WHIFF" % current_opponent_name.to_upper()
 				_show_combat_feedback("WHIFF", opponent_position + Vector2(0.0, -100.0), ACCENT)
-			opponent_cooldown = 2.3 if opponent_attack_is_kick else 1.9
+			opponent_cooldown = 1.75 if opponent_attack_is_kick else 1.45
 		elif not opponent_was_winding_up and opponent_cooldown <= 0.0 and distance <= 138.0:
-			if randf() < opponent_attack_chance:
+			var attack_chance := opponent_attack_chance
+			if current_opponent_style.to_lower().contains("counter") and player_strike_animation_timer > 0.0:
+				attack_chance = maxf(attack_chance, 0.68)
+			if randf() < attack_chance:
 				opponent_attack_is_kick = distance > 88.0 and randf() < opponent_kick_chance
 				opponent_windup = 0.64 if opponent_attack_is_kick else 0.52
 				opponent_attack_startup = opponent_windup
@@ -540,7 +549,26 @@ func _draw_arena() -> void:
 		var x := 22.0 + float(i) * 94.0
 		draw_circle(Vector2(x, 232.0 + float(i % 3) * 13.0), 13.0, Color("#303036"))
 		draw_circle(Vector2(x, 232.0 + float(i % 3) * 13.0), 5.0, Color("#c48676"))
-	draw_rect(Rect2(Vector2(85.0, 330.0), Vector2(1110.0, 300.0)), Color("#17171c"))
+	draw_rect(Rect2(Vector2(85.0, 280.0), Vector2(1110.0, 350.0)), Color("#17171c"))
+	var fence_color := Color(0.78, 0.77, 0.81, 0.28)
+	for x in range(145, 1136, 22):
+		draw_line(Vector2(x, 290.0), Vector2(x, 365.0), fence_color, 1.0)
+	for y in range(296, 366, 12):
+		draw_line(Vector2(145.0, y), Vector2(1135.0, y), fence_color, 1.0)
+	for x in range(145, 1100, 36):
+		draw_line(Vector2(x, 290.0), Vector2(x + 36.0, 365.0), fence_color, 1.0)
+		draw_line(Vector2(x + 36.0, 290.0), Vector2(x, 365.0), fence_color, 1.0)
+	for step in range(7):
+		var side_t := float(step) / 6.0
+		draw_line(Vector2(95.0, 340.0).lerp(Vector2(145.0, 290.0), side_t), Vector2(95.0, 415.0).lerp(Vector2(145.0, 365.0), side_t), fence_color, 1.0)
+		draw_line(Vector2(1135.0, 290.0).lerp(Vector2(1185.0, 340.0), side_t), Vector2(1135.0, 365.0).lerp(Vector2(1185.0, 415.0), side_t), fence_color, 1.0)
+	draw_line(Vector2(145.0, 290.0), Vector2(1135.0, 290.0), Color("#77747a"), 5.0)
+	draw_line(Vector2(95.0, 340.0), Vector2(145.0, 290.0), Color("#77747a"), 5.0)
+	draw_line(Vector2(1135.0, 290.0), Vector2(1185.0, 340.0), Color("#77747a"), 5.0)
+	for x in range(145, 1136, 165):
+		draw_line(Vector2(x, 290.0), Vector2(x, 365.0), Color("#55535a"), 4.0)
+	draw_line(Vector2(95.0, 415.0), Vector2(145.0, 365.0), Color("#77747a"), 5.0)
+	draw_line(Vector2(1135.0, 365.0), Vector2(1185.0, 415.0), Color("#77747a"), 5.0)
 	var ring := PackedVector2Array([
 		Vector2(145.0, 365.0), Vector2(1135.0, 365.0), Vector2(1185.0, 415.0),
 		Vector2(1185.0, 565.0), Vector2(1135.0, 615.0), Vector2(145.0, 615.0),
@@ -552,8 +580,6 @@ func _draw_arena() -> void:
 		Vector2(1185.0, 415.0), Vector2(1185.0, 565.0), Vector2(1135.0, 615.0),
 		Vector2(145.0, 615.0), Vector2(95.0, 565.0), Vector2(95.0, 415.0)
 	]), Color("#d7d4d7"), 5.0, true)
-	for y in [390.0, 410.0, 590.0]:
-		draw_line(Vector2(115.0, y), Vector2(1165.0, y), RED if y != 410.0 else Color("#f2f1f2"), 3.0)
 	draw_circle(Vector2(640.0, 490.0), 72.0, Color("#1c1c21"))
 	draw_arc(Vector2(640.0, 490.0), 72.0, 0.0, TAU, 64, Color("#55545a"), 2.0)
 	draw_string(ThemeDB.fallback_font, Vector2(150.0, 354.0), "WHITE CORNER", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, TEXT)
@@ -572,12 +598,12 @@ func _draw_arena() -> void:
 	_draw_fighter(
 		player_position, Color("#f0eeee"), Color("#2a2a30"), Color("#d99a76"), Color("#f6f1e7"),
 		player_facing, guarding, player_windup_progress, player_attack_extension, player_is_kicking, player_kick_extension, player_attack_name,
-		player_hit_flash, player_flash_color, player_motion_phase, player_velocity.length()
+		player_hit_flash, player_flash_color, player_motion_phase, player_velocity.length(), player_face_swelling, player_cut_count
 	)
 	_draw_fighter(
 		opponent_position, Color("#d52635"), Color("#242329"), Color("#be8066"), Color("#f6d8d1"),
 		-player_facing, false, opponent_windup_progress, opponent_attack_extension, opponent_is_kicking, opponent_kick_extension, opponent_attack_name,
-		opponent_hit_flash, opponent_flash_color, opponent_motion_phase, opponent_velocity.length()
+		opponent_hit_flash, opponent_flash_color, opponent_motion_phase, opponent_velocity.length(), opponent_face_swelling, opponent_cut_count
 	)
 	if opponent_windup > 0.0:
 		draw_arc(opponent_position + Vector2(0.0, -43.0), 30.0, PI, TAU, 32, ACCENT, 3.0)
@@ -623,7 +649,9 @@ func _draw_fighter(
 	hit_flash: float,
 	flash_color: Color,
 	motion_phase: float,
-	move_speed: float
+	move_speed: float,
+	face_swelling: float,
+	cut_count: int
 ) -> void:
 	var hurt := hit_flash > 0.0
 	var movement_ratio := clampf(move_speed / 250.0, 0.0, 1.0)
@@ -639,48 +667,48 @@ func _draw_fighter(
 	var hip := body_center + Vector2(0.0, 43.0)
 	var lead_shoulder := body_center + Vector2(facing * 14.0, -9.0)
 	var rear_shoulder := body_center + Vector2(-facing * 14.0, -9.0)
-	var lead_elbow := Vector2(facing * 25.0, -2.0 + arm_sway * 0.4)
-	var rear_elbow := Vector2(-facing * 24.0, 1.0 - arm_sway * 0.4)
-	var lead_hand := Vector2(facing * 30.0, 17.0 + arm_sway)
-	var rear_hand := Vector2(-facing * 26.0, 20.0 - arm_sway)
+	var lead_elbow := Vector2(facing * 19.0, -4.0 + arm_sway * 0.2)
+	var rear_elbow := Vector2(facing * 23.0, -1.0 - arm_sway * 0.2)
+	var lead_hand := Vector2(facing * 12.0, -34.0 + arm_sway * 0.2)
+	var rear_hand := Vector2(facing * 39.0, -38.0 - arm_sway * 0.2)
 	if is_guarding:
-		lead_hand = Vector2(facing * 17.0, -29.0)
-		rear_hand = Vector2(-facing * 11.0, -25.0)
-		lead_elbow = Vector2(facing * 22.0, -17.0)
-		rear_elbow = Vector2(-facing * 20.0, -15.0)
+		lead_hand = Vector2(facing * 10.0, -40.0)
+		rear_hand = Vector2(facing * 37.0, -46.0)
+		lead_elbow = Vector2(facing * 10.0, -19.0)
+		rear_elbow = Vector2(facing * 23.0, -19.0)
 	elif windup_progress > 0.0:
-		lead_hand = Vector2(facing * 30.0, 17.0 + arm_sway).lerp(Vector2(facing * 24.0, -30.0), windup_progress)
-		rear_hand = Vector2(-facing * 26.0, 20.0 - arm_sway).lerp(Vector2(-facing * 26.0, 4.0), windup_progress)
-		lead_elbow = Vector2(facing * 25.0, -2.0 + arm_sway * 0.4).lerp(Vector2(facing * 22.0, -18.0), windup_progress)
-		rear_elbow = Vector2(-facing * 24.0, 1.0 - arm_sway * 0.4).lerp(Vector2(-facing * 23.0, -7.0), windup_progress)
+		lead_hand = Vector2(facing * 12.0, -34.0).lerp(Vector2(facing * 10.0, -40.0), windup_progress)
+		rear_hand = Vector2(facing * 39.0, -38.0).lerp(Vector2(facing * 37.0, -46.0), windup_progress)
+		lead_elbow = Vector2(facing * 19.0, -4.0).lerp(Vector2(facing * 10.0, -19.0), windup_progress)
+		rear_elbow = Vector2(facing * 23.0, -1.0).lerp(Vector2(facing * 23.0, -19.0), windup_progress)
 		if attack_name == "CROSS" or attack_name == "RIGHT HOOK":
-			lead_hand = Vector2(facing * 17.0, -25.0)
+			lead_hand = Vector2(facing * 10.0, -40.0)
 			if attack_name == "CROSS":
-				rear_hand = Vector2(-facing * 26.0, 20.0 - arm_sway).lerp(Vector2(-facing * 36.0, -20.0), windup_progress)
-				rear_elbow = Vector2(-facing * 24.0, 1.0 - arm_sway * 0.4).lerp(Vector2(-facing * 34.0, -10.0), windup_progress)
+				rear_hand = Vector2(facing * 39.0, -38.0).lerp(Vector2(facing * 38.0, -27.0), windup_progress)
+				rear_elbow = Vector2(facing * 23.0, -1.0).lerp(Vector2(facing * 28.0, -8.0), windup_progress)
 			else:
-				rear_hand = Vector2(-facing * 26.0, 20.0 - arm_sway).lerp(Vector2(-facing * 39.0, -16.0), windup_progress)
-				rear_elbow = Vector2(-facing * 24.0, 1.0 - arm_sway * 0.4).lerp(Vector2(-facing * 32.0, -8.0), windup_progress)
+				rear_hand = Vector2(facing * 39.0, -38.0).lerp(Vector2(facing * 38.0, -28.0), windup_progress)
+				rear_elbow = Vector2(facing * 23.0, -1.0).lerp(Vector2(facing * 29.0, -8.0), windup_progress)
 		elif attack_name == "LEFT HOOK":
-			lead_hand = Vector2(facing * 30.0, 17.0 + arm_sway).lerp(Vector2(facing * 18.0, -20.0), windup_progress)
-			lead_elbow = Vector2(facing * 25.0, -2.0 + arm_sway * 0.4).lerp(Vector2(facing * 33.0, -12.0), windup_progress)
+			lead_hand = Vector2(facing * 12.0, -34.0).lerp(Vector2(facing * 15.0, -22.0), windup_progress)
+			lead_elbow = Vector2(facing * 19.0, -4.0).lerp(Vector2(facing * 27.0, -11.0), windup_progress)
 	elif attack_extension > 0.0:
 		if attack_name == "CROSS":
-			lead_hand = Vector2(facing * 17.0, -25.0)
-			rear_hand = Vector2(facing * (16.0 + 48.0 * attack_extension), -12.0 - 8.0 * attack_extension)
-			rear_elbow = Vector2(facing * (2.0 + 28.0 * attack_extension), -4.0 - 7.0 * attack_extension)
+			lead_hand = Vector2(facing * 10.0, -40.0)
+			rear_hand = Vector2(facing * (39.0 + 36.0 * attack_extension), -28.0 - 5.0 * attack_extension)
+			rear_elbow = Vector2(facing * (23.0 + 13.0 * attack_extension), -1.0 - 6.0 * attack_extension)
 		elif attack_name == "LEFT HOOK":
-			lead_hand = Vector2(facing * (27.0 + 12.0 * attack_extension), -12.0 - 4.0 * attack_extension)
-			lead_elbow = Vector2(facing * (25.0 + 6.0 * attack_extension), -4.0 - 4.0 * attack_extension)
-			rear_hand = Vector2(-facing * 13.0, -20.0)
+			lead_hand = Vector2(facing * (12.0 + 25.0 * attack_extension), -34.0 - 3.0 * attack_extension)
+			lead_elbow = Vector2(facing * (19.0 + 9.0 * attack_extension), -4.0 - 4.0 * attack_extension)
+			rear_hand = Vector2(facing * 37.0, -46.0)
 		elif attack_name == "RIGHT HOOK":
-			lead_hand = Vector2(facing * 17.0, -25.0)
-			rear_hand = Vector2(facing * (12.0 + 51.0 * attack_extension), -13.0 - 4.0 * attack_extension)
-			rear_elbow = Vector2(facing * (0.0 + 30.0 * attack_extension), -4.0 - 5.0 * attack_extension)
+			lead_hand = Vector2(facing * 10.0, -40.0)
+			rear_hand = Vector2(facing * (39.0 + 32.0 * attack_extension), -28.0 - 4.0 * attack_extension)
+			rear_elbow = Vector2(facing * (23.0 + 14.0 * attack_extension), -1.0 - 5.0 * attack_extension)
 		else:
-			lead_hand = Vector2(facing * (30.0 + 34.0 * attack_extension), 17.0 - 17.0 * attack_extension)
-			lead_elbow = Vector2(facing * (25.0 + 10.0 * attack_extension), -2.0 - 7.0 * attack_extension)
-			rear_hand = Vector2(-facing * 13.0, -20.0)
+			lead_hand = Vector2(facing * (12.0 + 34.0 * attack_extension), -34.0 - 2.0 * attack_extension)
+			lead_elbow = Vector2(facing * (19.0 + 11.0 * attack_extension), -4.0 - 5.0 * attack_extension)
+			rear_hand = Vector2(facing * 37.0, -46.0)
 
 	var shadow_points := PackedVector2Array()
 	for i in range(16):
@@ -693,7 +721,6 @@ func _draw_fighter(
 	var rear_foot := body_center + Vector2(-facing * 23.0 + stride, 77.0 - absf(stride) * 0.25)
 	var lead_foot := body_center + Vector2(facing * 23.0 - stride, 77.0 - absf(stride) * 0.25)
 	var is_rear_kicking := is_kicking and attack_name == "REAR KICK"
-	_draw_fighter_arm(rear_shoulder, rear_elbow, rear_hand, skin_color, glove_color)
 	if not is_rear_kicking:
 		draw_line(hip + Vector2(-facing * 9.0, 8.0), rear_foot, shorts_color, 16.0)
 		draw_line(rear_foot, rear_foot + Vector2(-facing * 9.0, 14.0), skin_color, 11.0)
@@ -729,8 +756,6 @@ func _draw_fighter(
 		draw_line(kick_knee, kick_foot, Color("#111115"), 18.0, true)
 		draw_line(kick_knee, kick_foot, skin_color, 12.0, true)
 		draw_line(kick_foot, kick_foot + Vector2(facing * 14.0, -2.0), glove_color, 12.0, true)
-	_draw_fighter_arm(lead_shoulder, lead_elbow, lead_hand, skin_color, glove_color)
-
 	var head := body_center + Vector2(facing * 2.0, -53.0)
 	draw_line(body_center + Vector2(0.0, -24.0), head + Vector2(0.0, 15.0), skin_color, 11.0)
 	draw_circle(head, 20.0, skin_color)
@@ -739,6 +764,16 @@ func _draw_fighter(
 	draw_line(head + Vector2(facing * 4.0, -7.0), head + Vector2(facing * 12.0, -7.0), Color("#352a29"), 2.0)
 	draw_line(head + Vector2(facing * 8.0, 2.0), head + Vector2(facing * 12.0, 6.0), Color("#8c594d"), 2.0)
 	draw_line(head + Vector2(facing * 5.0, 11.0), head + Vector2(facing * 11.0, 10.0), Color("#743f3a"), 2.0)
+	if face_swelling > 0.0:
+		draw_circle(head + Vector2(facing * 4.0, 5.0), 5.0 + face_swelling * 3.0, Color(0.58, 0.12, 0.15, 0.28 * face_swelling))
+	var cut_offsets := [Vector2(7.0, -6.0), Vector2(11.0, 2.0), Vector2(2.0, 8.0)]
+	for cut_index in range(cut_count):
+		var cut_start: Vector2 = head + Vector2(facing * cut_offsets[cut_index].x, cut_offsets[cut_index].y)
+		var cut_end := cut_start + Vector2(facing * 4.0, 3.0)
+		draw_line(cut_start, cut_end, Color("#4b1018"), 3.0)
+		draw_line(cut_start + Vector2(facing, 0.0), cut_end - Vector2(facing, 0.0), Color("#a8202b"), 1.0)
+	_draw_fighter_arm(rear_shoulder, rear_elbow, rear_hand, skin_color, glove_color)
+	_draw_fighter_arm(lead_shoulder, lead_elbow, lead_hand, skin_color, glove_color)
 
 
 func _ease_in_out(value: float) -> float:
@@ -782,6 +817,17 @@ func _draw_fighter_arm(shoulder: Vector2, elbow_offset: Vector2, wrist_offset: V
 	draw_line(wrist, fist, Color("#111115"), 22.0, true)
 	draw_line(wrist, fist, glove, 18.0, true)
 	draw_circle(fist, 10.0, glove)
+
+
+func _apply_face_damage(player_is_victim: bool, damage: float, cut_chance: float) -> void:
+	if player_is_victim:
+		player_face_swelling = minf(1.0, player_face_swelling + 0.12 + damage * 0.012)
+		if player_cut_count < 3 and randf() < cut_chance:
+			player_cut_count += 1
+	else:
+		opponent_face_swelling = minf(1.0, opponent_face_swelling + 0.12 + damage * 0.012)
+		if opponent_cut_count < 3 and randf() < cut_chance:
+			opponent_cut_count += 1
 
 
 func _create_ui() -> void:
@@ -870,6 +916,10 @@ func _create_ui() -> void:
 	var version := str(ProjectSettings.get_setting("application/config/version", "0.0.7")).trim_prefix("v")
 	build_label = _make_label(self, "BUILD v%s" % version, Vector2(1080.0, 683.0), Vector2(170.0, 20.0), 11, MUTED)
 	build_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	for hud_label in [player_name_label, opponent_name_label, fight_timer_label, fight_message, fps_label, build_label]:
+		hud_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+		hud_label.clip_text = true
+		hud_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	opponent_name_label.add_theme_font_size_override("font_size", 13)
 	_update_settings_buttons()
 
@@ -880,8 +930,8 @@ func _make_label(parent: Control, content: String, position: Vector2, label_size
 	label.position = position
 	label.size = label_size
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.clip_text = true
-	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.clip_text = false
+	label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", color)
 	parent.add_child(label)
@@ -1170,7 +1220,7 @@ func _start_quick_fight() -> void:
 	current_opponent_style = EXHIBITION_STYLES[opponent_index]
 	opponent_damage_bonus = [0.0, 0.3, 0.6][opponent_index]
 	opponent_kick_chance = [0.15, 0.28, 0.62][opponent_index]
-	opponent_attack_chance = [0.34, 0.32, 0.37][opponent_index]
+	opponent_attack_chance = [0.34, 0.42, 0.37][opponent_index]
 	_start_bout()
 
 
@@ -1182,7 +1232,7 @@ func _start_ai_showcase() -> void:
 	current_opponent_style = EXHIBITION_STYLES[opponent_index]
 	opponent_damage_bonus = [0.0, 0.3, 0.6][opponent_index]
 	opponent_kick_chance = [0.15, 0.28, 0.62][opponent_index]
-	opponent_attack_chance = [0.34, 0.32, 0.37][opponent_index]
+	opponent_attack_chance = [0.34, 0.42, 0.37][opponent_index]
 	_start_bout()
 
 
@@ -1259,6 +1309,10 @@ func _start_bout() -> void:
 	opponent_hitstun = 0.0
 	player_hit_flash = 0.0
 	opponent_hit_flash = 0.0
+	player_face_swelling = 0.0
+	opponent_face_swelling = 0.0
+	player_cut_count = 0
+	opponent_cut_count = 0
 	opponent_cooldown = 0.0
 	opponent_windup = 0.0
 	opponent_attack_startup = 0.52
@@ -1386,11 +1440,14 @@ func _resolve_player_attack() -> void:
 	opponent_hit_flash = 0.24
 	opponent_flash_color = Color("#fff6f5")
 	opponent_hitstun = 0.28 if pending_attack_heavy else 0.18
+	if not pending_attack_is_kick:
+		var cut_chance := 0.42 if pending_attack_name.contains("HOOK") else (0.28 if pending_attack_name == "CROSS" else 0.16)
+		_apply_face_damage(false, damage, cut_chance)
 	opponent_position += (opponent_position - player_position).normalized() * (16.0 if pending_attack_heavy else 10.0)
 	_constrain_opponent_to_cage()
 	_spawn_particles((player_position + opponent_position) * 0.5 + Vector2(0.0, -42.0), punch_direction, RED, 11, 1.15)
-	fight_message.text = "COUNTER  -%d" % int(round(damage)) if was_counter else "CLEAN HIT  -%d" % int(round(damage))
-	_show_combat_feedback("COUNTER -%d" % int(round(damage)) if was_counter else "-%d" % int(round(damage)), opponent_position + Vector2(0.0, -104.0), RED)
+	fight_message.text = "COUNTER" if was_counter else pending_attack_name
+	_show_combat_feedback("COUNTER" if was_counter else "CLEAN HIT", opponent_position + Vector2(0.0, -104.0), RED)
 	hitstop_timer = 0.045
 	_trigger_screen_shake(4.0)
 	if opponent_health <= 0.0:

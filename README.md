@@ -28,6 +28,6 @@ See [CHANGELOG.md](CHANGELOG.md) for version history.
 | Hold W | Block |
 | Esc | Pause / resume bout, or return to the main menu |
 
-Every bout is three one-minute rounds with short corner breaks. Left and right hooks, jab, cross, front kick, and rear kick have distinct ranges, wind-ups, stamina costs, and recovery. Blocks reduce damage but drain stamina; clean reads and counters matter more than attack volume. Fighters accelerate and recoil on impact; smooth strike poses, hit-stun, damage callouts, impact particles, synthesized sound effects, and brief hit-stop sell the action. Technique and power improve strikes; conditioning increases stamina capacity and recovery.
+Every bout is three one-minute rounds with short corner breaks. Left and right hooks, jab, cross, front kick, and rear kick have distinct ranges, wind-ups, stamina costs, and recovery. Blocks reduce damage but drain stamina; clean reads and counters matter more than attack volume. Fighters accelerate and recoil on impact; smooth strike poses, hit-stun, qualitative strike feedback, visible facial cuts and swelling, impact particles, synthesized sound effects, and brief hit-stop sell the action. Technique and power improve strikes; conditioning increases stamina capacity and recovery.
 
-The presentation uses an original red, black, and white fight-night style. This is an early prototype: it has one arena, simple opponent behavior, no ground game, and procedural rather than recorded audio.
+The presentation uses an original red, black, and white fight-night style, with a chain-link octagon and layered side-on guards. This is an early prototype: it has one arena, simple opponent behavior, no ground game, and procedural rather than recorded audio.
