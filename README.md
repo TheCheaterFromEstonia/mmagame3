@@ -19,12 +19,14 @@ See [CHANGELOG.md](CHANGELOG.md) for version history.
 | --- | --- |
 | A / D or left / right arrows | Move horizontally |
 | J | Jab |
-| K | Heavy punch |
+| K | Cross |
+| Left mouse button | Jab |
+| Right mouse button | Cross |
 | I | Teep kick |
 | O | Round kick |
 | Hold L | Guard |
 | Esc | Pause / resume bout, or return to the main menu |
 
-The fight prototype stays on one horizontal movement line. Evade telegraphed hands and kicks; guarding reduces damage but drains stamina. Punches and kicks have different ranges, stamina costs, wind-ups, and recovery, so powerful attacks are riskier to throw. Fighters accelerate and recoil on impact; clean hits produce hit-stun, damage callouts, particles, and brief hit-stop. Technique and power improve strikes; conditioning increases stamina capacity and recovery.
+Mouse strikes work during bouts: left click jabs and right click throws a cross. The fight prototype stays on one horizontal movement line. Evade telegraphed hands and kicks; guarding reduces damage but drains stamina. Punches and kicks have different ranges, stamina costs, wind-ups, and recovery, so powerful attacks are riskier to throw. Fighters accelerate and recoil on impact; clean hits produce hit-stun, damage callouts, particles, and brief hit-stop. Technique and power improve strikes; conditioning increases stamina capacity and recovery.
 
 This is an early prototype: it has one arena, simple opponent behavior, and no ground game or animation/audio assets yet.

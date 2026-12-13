@@ -124,6 +124,7 @@ var player_stamina_fill: ColorRect
 
 func _ready() -> void:
 	set_process_unhandled_key_input(true)
+	set_process_unhandled_input(true)
 	_load_career()
 	_load_settings()
 	_create_ui()
@@ -337,13 +338,34 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	match key_event.keycode:
 		KEY_J:
-			_player_attack(7.0, 0.42, 14.0, 0.20, 0.12, false, 112.0, "JAB", false)
+			_player_jab()
 		KEY_K:
-			_player_attack(12.0, 0.98, 33.0, 0.48, 0.32, true, 118.0, "HEAVY", false)
+			_player_cross()
 		KEY_I:
 			_player_attack(8.0, 0.96, 22.0, 0.38, 0.28, false, 152.0, "TEEP", true)
 		KEY_O:
 			_player_attack(12.0, 1.42, 36.0, 0.56, 0.48, true, 164.0, "ROUND KICK", true)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if screen != Screen.FIGHT or not (event is InputEventMouseButton):
+		return
+	var mouse_event := event as InputEventMouseButton
+	if not mouse_event.pressed:
+		return
+	match mouse_event.button_index:
+		MOUSE_BUTTON_LEFT:
+			_player_jab()
+		MOUSE_BUTTON_RIGHT:
+			_player_cross()
+
+
+func _player_jab() -> void:
+	_player_attack(7.0, 0.42, 14.0, 0.20, 0.12, false, 112.0, "JAB", false)
+
+
+func _player_cross() -> void:
+	_player_attack(12.0, 0.98, 33.0, 0.48, 0.32, true, 118.0, "CROSS", false)
 
 
 func _draw() -> void:
@@ -437,7 +459,7 @@ func _draw_arena() -> void:
 			ThemeDB.fallback_font, feedback_position, feedback_text, HORIZONTAL_ALIGNMENT_CENTER,
 			180.0, 18, feedback_tint
 		)
-	draw_string(ThemeDB.fallback_font, Vector2(35.0, 680.0), "MOVE  A / D OR ARROWS      J  JAB      K  HEAVY      I  TEEP      O  ROUND KICK      L  GUARD      ESC  PAUSE", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, TEXT)
+	draw_string(ThemeDB.fallback_font, Vector2(35.0, 680.0), "MOVE  A / D      MOUSE 1  JAB      MOUSE 2  CROSS      J / K  KEYBOARD      I  TEEP      O  ROUND KICK      L  GUARD      ESC  PAUSE", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, TEXT)
 
 
 func _draw_fighter(
@@ -570,7 +592,7 @@ func _create_ui() -> void:
 	_make_button(main_menu_panel, "EXHIBITION  /  QUICK FIGHT", Vector2(30.0, 204.0), Vector2(470.0, 54.0), _start_quick_fight)
 	_make_button(main_menu_panel, "SETTINGS", Vector2(30.0, 271.0), Vector2(470.0, 48.0), _open_settings)
 	_make_button(main_menu_panel, "QUIT", Vector2(30.0, 331.0), Vector2(470.0, 42.0), _quit_game)
-	_make_label(main_menu_panel, "A / D OR ARROWS  MOVE     J  JAB     K  HEAVY\nI  TEEP     O  ROUND KICK     HOLD L  GUARD     ESC  PAUSE", Vector2(30.0, 416.0), Vector2(470.0, 68.0), 12, MUTED)
+	_make_label(main_menu_panel, "A / D OR ARROWS  MOVE     LEFT CLICK  JAB     RIGHT CLICK  CROSS\nJ / K KEYBOARD     I  TEEP     O  ROUND KICK     HOLD L  GUARD", Vector2(30.0, 416.0), Vector2(470.0, 68.0), 12, MUTED)
 
 	main_menu_board = _make_panel(self, Vector2(620.0, 138.0), Vector2(612.0, 540.0), PANEL)
 	_make_label(main_menu_board, "THE CLIMB", Vector2(28.0, 24.0), Vector2(500.0, 34.0), 22, ACCENT)
@@ -611,7 +633,7 @@ func _create_ui() -> void:
 	fullscreen_button = _make_button(settings_panel, "", Vector2(32.0, 133.0), Vector2(576.0, 54.0), _toggle_fullscreen)
 	screen_shake_button = _make_button(settings_panel, "", Vector2(32.0, 206.0), Vector2(576.0, 54.0), _toggle_screen_shake)
 	show_fps_button = _make_button(settings_panel, "", Vector2(32.0, 279.0), Vector2(576.0, 54.0), _toggle_fps)
-	_make_label(settings_panel, "Controls: A / D or arrows to move; J / K punches; I / O kicks; hold L to guard.", Vector2(32.0, 365.0), Vector2(576.0, 54.0), 13, TEXT)
+	_make_label(settings_panel, "Controls: A / D or arrows to move; left click jab, right click cross (or J / K); I / O kicks; hold L to guard.", Vector2(32.0, 365.0), Vector2(576.0, 54.0), 13, TEXT)
 	_make_button(settings_panel, "BACK TO MAIN MENU", Vector2(32.0, 450.0), Vector2(576.0, 48.0), _close_settings, true)
 
 	pause_panel = _make_panel(self, Vector2(400.0, 204.0), Vector2(480.0, 340.0), PANEL)
@@ -639,7 +661,7 @@ func _create_ui() -> void:
 	result_button = _make_button(result_panel, "CONTINUE", Vector2(32.0, 260.0), Vector2(576.0, 48.0), _return_from_result, true)
 	fps_label = _make_label(self, "FPS --", Vector2(1110.0, 8.0), Vector2(140.0, 22.0), 12, MUTED)
 	fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	var version := str(ProjectSettings.get_setting("application/config/version", "0.0.4")).trim_prefix("v")
+	var version := str(ProjectSettings.get_setting("application/config/version", "0.0.5")).trim_prefix("v")
 	build_label = _make_label(self, "BUILD v%s" % version, Vector2(1080.0, 683.0), Vector2(170.0, 20.0), 11, MUTED)
 	build_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	opponent_name_label.add_theme_font_size_override("font_size", 13)
